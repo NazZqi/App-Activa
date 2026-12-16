@@ -25,12 +25,16 @@ class PantallaRuta extends StatefulWidget {
   final PedidosRepository? pedidos;
   final Future<List<Map<String, String>>> Function()? cargarVendedores;
   final RutasOsm? rutas;
+
+  /// Oculta lo que necesita cuenta: menu, avisos, perfil y asignar ruta.
+  final bool demo;
   const PantallaRuta({
     super.key,
     this.criterio,
     this.pedidos,
     this.cargarVendedores,
     this.rutas,
+    this.demo = false,
   });
 
   @override
@@ -565,9 +569,11 @@ class _PantallaRutaState extends State<PantallaRuta> {
         title: const Text('Ruta Optimizada'),
         backgroundColor: Colors.green[800],
         foregroundColor: Colors.white,
-        actions: [CampanaNotificacionesAdmin(), const MenuPerfilAppBar()],
+        actions: widget.demo
+            ? null
+            : [CampanaNotificacionesAdmin(), const MenuPerfilAppBar()],
       ),
-      drawer: const AppMenuDrawer(currentRoute: '/rutas'),
+      drawer: widget.demo ? null : const AppMenuDrawer(currentRoute: '/rutas'),
       body: Stack(
         children: [
           MapaRutas(
@@ -923,29 +929,32 @@ class _PantallaRutaState extends State<PantallaRuta> {
                             ),
                           ),
                         ),
-                        const SizedBox(height: 8),
-                        SizedBox(
-                          width: double.infinity,
-                          child: OutlinedButton.icon(
-                            onPressed: (_cargando || _puntosRuta.isEmpty)
-                                ? null
-                                : () => _mostrarDialogoAsignacion(context),
-                            icon: const Icon(Icons.assignment_ind, size: 18),
-                            label: const Text(
-                              'Asignar ruta',
-                              style: TextStyle(fontSize: 13),
-                            ),
-                            style: OutlinedButton.styleFrom(
-                              minimumSize: const Size.fromHeight(36),
-                              foregroundColor: Colors.blue[700],
-                              side: BorderSide(
-                                color: _puntosRuta.isEmpty
-                                    ? Colors.grey.shade300
-                                    : Colors.blue.shade700,
+                        // La demo no tiene repartidores registrados.
+                        if (!widget.demo) ...[
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton.icon(
+                              onPressed: (_cargando || _puntosRuta.isEmpty)
+                                  ? null
+                                  : () => _mostrarDialogoAsignacion(context),
+                              icon: const Icon(Icons.assignment_ind, size: 18),
+                              label: const Text(
+                                'Asignar ruta',
+                                style: TextStyle(fontSize: 13),
+                              ),
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size.fromHeight(36),
+                                foregroundColor: Colors.blue[700],
+                                side: BorderSide(
+                                  color: _puntosRuta.isEmpty
+                                      ? Colors.grey.shade300
+                                      : Colors.blue.shade700,
+                                ),
                               ),
                             ),
                           ),
-                        ),
+                        ],
                         const Divider(height: 12),
                         _FilaResumen(
                           icono: Icons.directions_car,
