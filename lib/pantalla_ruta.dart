@@ -51,7 +51,7 @@ class _PantallaRutaState extends State<PantallaRuta> {
   String? _ultimoTiempo;
 
   final TextEditingController _origenController = TextEditingController(
-    text: 'Plaza Sotomayor, Valparaiso, Chile',
+    text: 'Pasaje Chilco 70, Curauma, Chile', // Activa
   );
   final List<TextEditingController> _paradaControllers = [
     TextEditingController(text: 'Terminal Rodoviario Valparaiso, Chile'),
