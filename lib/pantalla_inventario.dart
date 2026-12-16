@@ -8,6 +8,7 @@ import 'models/stock_repartidor_inventario.dart';
 import 'services/inventario_service.dart';
 import 'widgets/campana_notificaciones_admin.dart';
 import 'widgets/menu_perfil_appbar.dart';
+import 'colores.dart';
 
 const String _categoriaTodas = 'Todas';
 const String _ordenNombre = 'Nombre';
@@ -105,7 +106,7 @@ class _PantallaInventarioState extends State<PantallaInventario> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Inventario'),
-        backgroundColor: Colors.green[800],
+        backgroundColor: azulActiva,
         foregroundColor: Colors.white,
         actions: [CampanaNotificacionesAdmin(), const MenuPerfilAppBar()],
       ),
@@ -206,7 +207,7 @@ class _PantallaInventarioState extends State<PantallaInventario> {
         onPressed: () => _abrirFormularioProducto(),
         icon: const Icon(Icons.add),
         label: const Text('Producto'),
-        backgroundColor: Colors.green[800],
+        backgroundColor: azulActiva,
         foregroundColor: Colors.white,
       ),
     );
@@ -438,9 +439,7 @@ class _PantallaInventarioState extends State<PantallaInventario> {
                         )
                       : const Icon(Icons.save_outlined),
                   label: const Text('Guardar'),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Colors.green[800],
-                  ),
+                  style: FilledButton.styleFrom(backgroundColor: azulActiva),
                 ),
               ],
             );
@@ -629,9 +628,7 @@ class _PantallaInventarioState extends State<PantallaInventario> {
                         )
                       : const Icon(Icons.save_outlined),
                   label: const Text('Guardar'),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Colors.green[800],
-                  ),
+                  style: FilledButton.styleFrom(backgroundColor: azulActiva),
                 ),
               ],
             );
@@ -867,9 +864,7 @@ class _PantallaInventarioState extends State<PantallaInventario> {
                         )
                       : const Icon(Icons.add_task_outlined),
                   label: const Text('Registrar'),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Colors.green[800],
-                  ),
+                  style: FilledButton.styleFrom(backgroundColor: azulActiva),
                 ),
               ],
             );
@@ -1084,7 +1079,7 @@ class _InventarioContenido extends StatelessWidget {
             onPressed: onRegistrarMovimiento,
             icon: const Icon(Icons.add_task_outlined),
             label: const Text('Movimiento'),
-            style: FilledButton.styleFrom(backgroundColor: Colors.green[800]),
+            style: FilledButton.styleFrom(backgroundColor: azulActiva),
           ),
         ),
         const SizedBox(height: 12),
@@ -1498,7 +1493,7 @@ class _AccionesInventario extends StatelessWidget {
           onPressed: onCrearProducto,
           icon: const Icon(Icons.add),
           label: const Text('Producto'),
-          style: FilledButton.styleFrom(backgroundColor: Colors.green[800]),
+          style: FilledButton.styleFrom(backgroundColor: azulActiva),
         ),
         OutlinedButton.icon(
           onPressed: onGuardarStock,
@@ -1717,7 +1712,7 @@ class _ProductoInventarioCard extends StatelessWidget {
                     errorBuilder: (context, error, stackTrace) {
                       return Icon(
                         Icons.inventory_2_outlined,
-                        color: Colors.green[800],
+                        color: azulActiva,
                       );
                     },
                   ),

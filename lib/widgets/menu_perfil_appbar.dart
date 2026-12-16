@@ -5,6 +5,7 @@ import '../pantalla_configuracion.dart';
 import '../pantalla_perfil.dart';
 import '../roles.dart';
 import '../services/supabase_auth_service.dart';
+import '../colores.dart';
 
 class MenuPerfilAppBar extends StatelessWidget {
   const MenuPerfilAppBar({super.key});
@@ -94,7 +95,7 @@ class MenuPerfilAppBar extends StatelessWidget {
       icon: CircleAvatar(
         radius: 16,
         backgroundColor: Colors.white,
-        foregroundColor: Colors.green[900],
+        foregroundColor: azulActivaOscuro,
         child: Text(
           inicial.toUpperCase(),
           style: const TextStyle(fontWeight: FontWeight.w700),

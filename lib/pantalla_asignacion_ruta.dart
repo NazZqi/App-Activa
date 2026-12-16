@@ -6,6 +6,7 @@ import 'persistencia_rutas.dart';
 import 'services/inventario_service.dart';
 import 'widgets/campana_notificaciones_admin.dart';
 import 'widgets/menu_perfil_appbar.dart';
+import 'colores.dart';
 
 String _formatearFechaEntrega(dynamic valor) {
   final texto = valor?.toString();
@@ -123,7 +124,7 @@ class _RutaHistorialCard extends StatelessWidget {
               children: [
                 CircleAvatar(
                   backgroundColor: Colors.green.withValues(alpha: 0.12),
-                  foregroundColor: Colors.green[800],
+                  foregroundColor: azulActiva,
                   child: const Icon(Icons.route_outlined),
                 ),
                 const SizedBox(width: 10),
@@ -148,7 +149,7 @@ class _RutaHistorialCard extends StatelessWidget {
                   visualDensity: VisualDensity.compact,
                   backgroundColor: Colors.green.withValues(alpha: 0.12),
                   labelStyle: TextStyle(
-                    color: Colors.green[800],
+                    color: azulActiva,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -986,7 +987,7 @@ class _PantallaAsignacionRutaState extends State<PantallaAsignacionRuta> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Asignación de pedidos'),
-        backgroundColor: Colors.green[800],
+        backgroundColor: azulActiva,
         foregroundColor: Colors.white,
         actions: [CampanaNotificacionesAdmin(), const MenuPerfilAppBar()],
       ),
@@ -1042,7 +1043,7 @@ class _PantallaAsignacionRutaState extends State<PantallaAsignacionRuta> {
                   Navigator.of(context).pushReplacementNamed('/rutas'),
               icon: const Icon(Icons.add),
               label: const Text('Nueva Asignación'),
-              backgroundColor: Colors.green[800],
+              backgroundColor: azulActiva,
               foregroundColor: Colors.white,
             )
           : null,
@@ -1080,7 +1081,7 @@ class _PantallaAsignacionRutaState extends State<PantallaAsignacionRuta> {
                   horizontal: 24,
                   vertical: 16,
                 ),
-                backgroundColor: Colors.green[800],
+                backgroundColor: azulActiva,
               ),
             ),
           ),
@@ -1125,7 +1126,7 @@ class _PantallaAsignacionRutaState extends State<PantallaAsignacionRuta> {
                       child: Row(
                         children: [
                           CircleAvatar(
-                            backgroundColor: Colors.green[800],
+                            backgroundColor: azulActiva,
                             foregroundColor: Colors.white,
                             child: const Icon(Icons.person),
                           ),

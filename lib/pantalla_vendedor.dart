@@ -9,6 +9,7 @@ import 'models/pedido.dart';
 import 'services/pedidos_service.dart';
 import 'widgets/completar_pedido.dart';
 import 'widgets/formulario_pedido.dart';
+import 'colores.dart';
 
 /// Pantalla principal del vendedor: la ruta de hoy, ordenable, con prioridad,
 /// cierre de venta y alta de pedidos.
@@ -215,7 +216,7 @@ class _PantallaVendedorState extends State<PantallaVendedor> {
         pedido.copyWith(orden: pedido.prioridad ? primero : ultimo),
       ),
       'No se pudo agregar el pedido. Si eres nuevo, el primero '
-          'debe enviártelo el administrador.',
+      'debe enviártelo el administrador.',
     );
     try {
       await widget.repositorio.guardarClientes([Cliente.desdePedido(pedido)]);
@@ -239,7 +240,7 @@ class _PantallaVendedorState extends State<PantallaVendedor> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Mis pedidos'),
-        backgroundColor: Colors.green[800],
+        backgroundColor: azulActiva,
         foregroundColor: Colors.white,
         actions: [
           IconButton(

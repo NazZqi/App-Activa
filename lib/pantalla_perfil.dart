@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'cierre_sesion.dart';
 import 'perfil_usuario.dart';
 import 'widgets/telefono_form_field.dart';
+import 'colores.dart';
 
 const Map<String, List<String>> regionesComunas = {
   'Valparaíso': [
@@ -170,7 +171,7 @@ class _PantallaPerfilState extends State<PantallaPerfil> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Perfil'),
-        backgroundColor: Colors.green[800],
+        backgroundColor: azulActiva,
         foregroundColor: Colors.white,
       ),
       body: SafeArea(
@@ -189,7 +190,7 @@ class _PantallaPerfilState extends State<PantallaPerfil> {
                           Icon(
                             Icons.account_circle,
                             size: 96,
-                            color: Colors.green[700],
+                            color: azulActivaMedio,
                           ),
                           const SizedBox(height: 24),
                           if (_editando)
@@ -215,7 +216,7 @@ class _PantallaPerfilState extends State<PantallaPerfil> {
                               child: Text(
                                 _mensajeExito!,
                                 style: const TextStyle(
-                                  color: Colors.green,
+                                  color: azulActiva,
                                   fontWeight: FontWeight.bold,
                                 ),
                                 textAlign: TextAlign.center,
@@ -239,7 +240,7 @@ class _PantallaPerfilState extends State<PantallaPerfil> {
                                 padding: const EdgeInsets.symmetric(
                                   vertical: 16,
                                 ),
-                                backgroundColor: Colors.green[700],
+                                backgroundColor: azulActivaMedio,
                               ),
                             ),
                             const SizedBox(height: 12),
@@ -264,7 +265,7 @@ class _PantallaPerfilState extends State<PantallaPerfil> {
                                 padding: const EdgeInsets.symmetric(
                                   vertical: 16,
                                 ),
-                                backgroundColor: Colors.green[700],
+                                backgroundColor: azulActivaMedio,
                               ),
                             ),
                         ],
@@ -464,7 +465,7 @@ class _DatoPerfil extends StatelessWidget {
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       child: ListTile(
-        leading: Icon(icono, color: Colors.green),
+        leading: Icon(icono, color: azulActiva),
         title: Text(etiqueta),
         subtitle: Text(valor),
         trailing: onEditar == null

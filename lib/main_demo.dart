@@ -10,6 +10,7 @@ import 'pantalla_pedidos_admin.dart';
 import 'pantalla_ruta.dart';
 import 'pantalla_vendedor.dart';
 import 'services/pedidos_service.dart';
+import 'colores.dart';
 
 const _email = 'vendedor@demo.cl';
 const _nombre = 'Juan';
@@ -71,15 +72,19 @@ class DemoRuteando extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Ruteando (demo)',
+      title: 'Activa (demo)',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.green),
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: azulActiva,
+          primary: azulActiva,
+        ),
         fontFamily: 'NotoSans',
       ),
       home: Builder(
         builder: (context) => _Menu(
           titulo: 'Demo de Activa',
+          logo: true,
           pregunta: '¿Quién quieres ser?',
           opciones: [
             (
@@ -150,18 +155,20 @@ class _Menu extends StatelessWidget {
     required this.titulo,
     required this.pregunta,
     required this.opciones,
+    this.logo = false,
   });
 
   final String titulo;
   final String pregunta;
   final List<(IconData, String, VoidCallback)> opciones;
+  final bool logo;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: Text(titulo),
-        backgroundColor: Colors.green[800],
+        backgroundColor: azulActiva,
         foregroundColor: Colors.white,
       ),
       body: Center(
@@ -172,6 +179,12 @@ class _Menu extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (logo) ...[
+                  Center(
+                    child: Image.asset('imagenes/logo-activa.png', width: 180),
+                  ),
+                  const SizedBox(height: 24),
+                ],
                 Text(
                   pregunta,
                   textAlign: TextAlign.center,

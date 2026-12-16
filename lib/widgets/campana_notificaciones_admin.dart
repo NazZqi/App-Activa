@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/notificacion_interna.dart';
 import '../services/app_settings_service.dart';
 import '../services/notificaciones_service.dart';
+import '../colores.dart';
 
 class CampanaNotificacionesAdmin extends StatefulWidget {
   const CampanaNotificacionesAdmin({super.key});
@@ -128,7 +129,7 @@ class _EncabezadoNotificaciones extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Icon(Icons.notifications_active_outlined, color: Colors.green[800]),
+        Icon(Icons.notifications_active_outlined, color: azulActiva),
         const SizedBox(width: 8),
         const Expanded(
           child: Text(
@@ -145,7 +146,7 @@ class _EncabezadoNotificaciones extends StatelessWidget {
           child: Text(
             '$noLeidas no leidas',
             style: TextStyle(
-              color: Colors.green[800],
+              color: azulActiva,
               fontSize: 12,
               fontWeight: FontWeight.w700,
             ),
@@ -177,9 +178,7 @@ class _ItemNotificacion extends StatelessWidget {
             backgroundColor: notificacion.leida
                 ? Colors.grey.withValues(alpha: 0.12)
                 : Colors.green.withValues(alpha: 0.12),
-            foregroundColor: notificacion.leida
-                ? Colors.grey[700]
-                : Colors.green[800],
+            foregroundColor: notificacion.leida ? Colors.grey[700] : azulActiva,
             child: Icon(
               notificacion.leida
                   ? Icons.mark_email_read_outlined
@@ -221,7 +220,7 @@ class _ItemNotificacion extends StatelessWidget {
                   TextButton(
                     onPressed: onMarcarComoLeida,
                     style: TextButton.styleFrom(
-                      foregroundColor: Colors.green[800],
+                      foregroundColor: azulActiva,
                       padding: EdgeInsets.zero,
                       minimumSize: const Size(0, 24),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,

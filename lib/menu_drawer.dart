@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'roles.dart';
 import 'web_focus_helper.dart'
     if (dart.library.html) 'web_focus_helper_web.dart';
+import 'colores.dart';
 
 class AppMenuDrawer extends StatelessWidget {
   const AppMenuDrawer({super.key, this.currentRoute});
@@ -53,10 +54,10 @@ class AppMenuDrawer extends StatelessWidget {
                     children: [
                       CircleAvatar(
                         radius: 28,
-                        backgroundColor: Colors.green[100],
+                        backgroundColor: azulActivaClaro,
                         child: Icon(
                           Icons.local_shipping,
-                          color: Colors.green[800],
+                          color: azulActiva,
                           size: 32,
                         ),
                       ),

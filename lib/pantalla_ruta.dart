@@ -15,6 +15,7 @@ import 'widgets/mapa_rutas.dart';
 import 'widgets/menu_perfil_appbar.dart';
 import 'web_focus_helper.dart'
     if (dart.library.html) 'web_focus_helper_web.dart';
+import 'colores.dart';
 
 typedef _ParadaRuta = ({int id, String texto});
 
@@ -435,7 +436,7 @@ class _PantallaRutaState extends State<PantallaRuta> {
         _marcadores = [
           MarcadorMapa(
             punto: ruta.puntos.first,
-            color: Colors.green,
+            color: azulActiva,
             titulo: 'Origen: $origen',
           ),
           for (var i = 0; i < enOrden.length; i++)
@@ -567,7 +568,7 @@ class _PantallaRutaState extends State<PantallaRuta> {
       },
       appBar: AppBar(
         title: const Text('Ruta Optimizada'),
-        backgroundColor: Colors.green[800],
+        backgroundColor: azulActiva,
         foregroundColor: Colors.white,
         actions: widget.demo
             ? null
@@ -605,7 +606,7 @@ class _PantallaRutaState extends State<PantallaRuta> {
                             height: 48,
                             child: CircularProgressIndicator(
                               strokeWidth: 4,
-                              color: Colors.green[700],
+                              color: azulActivaMedio,
                             ),
                           ),
                           const SizedBox(height: 16),
@@ -630,7 +631,7 @@ class _PantallaRutaState extends State<PantallaRuta> {
               top: 16,
               right: 12,
               child: Card(
-                color: Colors.green[700],
+                color: azulActivaMedio,
                 elevation: 6,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
@@ -925,7 +926,7 @@ class _PantallaRutaState extends State<PantallaRuta> {
                             ),
                             style: FilledButton.styleFrom(
                               minimumSize: const Size.fromHeight(36),
-                              backgroundColor: Colors.green[700],
+                              backgroundColor: azulActivaMedio,
                             ),
                           ),
                         ),
@@ -958,7 +959,7 @@ class _PantallaRutaState extends State<PantallaRuta> {
                         const Divider(height: 12),
                         _FilaResumen(
                           icono: Icons.directions_car,
-                          color: Colors.green,
+                          color: azulActiva,
                           etiqueta: 'Distancia:',
                           valor: _distanciaTotal,
                         ),
