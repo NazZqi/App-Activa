@@ -308,6 +308,21 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
   });
 
+  testWidgets('Rutas usa el menu comun, con acceso a pedidos', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const MaterialApp(home: PantallaRuta()));
+    await tester.pumpAndSettle();
+    tester.state<ScaffoldState>(find.byType(Scaffold)).openDrawer();
+    await tester.pumpAndSettle();
+
+    // Sin sesion el rol es repartidor; el admin ve "Pedidos" en el mismo menu.
+    expect(find.text('Mis pedidos'), findsOneWidget);
+  });
+
   test('lee la lista pegada desde Excel y avisa las filas incompletas', () {
     final lectura = leerClientes(
       'Nombre\tDirección\tComuna\tTeléfono\r\n'

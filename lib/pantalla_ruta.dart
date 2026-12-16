@@ -7,7 +7,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'directions_service.dart'
     if (dart.library.js) 'directions_service_web.dart';
 import 'location_service.dart' if (dart.library.js) 'location_service_web.dart';
-import 'roles.dart';
+import 'menu_drawer.dart';
 import 'models/pedido.dart';
 import 'services/pedidos_service.dart';
 import 'persistencia_rutas.dart';
@@ -103,41 +103,13 @@ class _PantallaRutaState extends State<PantallaRuta> {
   bool _mostrarExito = false;
   bool _obteniendoUbicacion = false;
   late String _criterioSeleccionado;
-  late final Future<RolUsuario> _rolFuture;
 
   Set<Polyline> _polylines = {};
   Set<Marker> _markers = {};
 
-  Future<void> _abrirPantalla(BuildContext context, String ruta) async {
-    liberarFocoPlataforma();
-    Navigator.pop(context);
-
-    if (ruta == '/rutas') {
-      return;
-    }
-
-    final rol = await cargarRolUsuario();
-    final rutaAdmin = ruta != '/mi-ruta' && ruta != '/estado-entregas';
-    if (rutaAdmin && !puedeAdministrar(rol)) {
-      if (!context.mounted) {
-        return;
-      }
-
-      Navigator.of(context).pushReplacementNamed('/mi-ruta');
-      return;
-    }
-
-    if (!context.mounted) {
-      return;
-    }
-
-    Navigator.of(context).pushReplacementNamed(ruta);
-  }
-
   @override
   void initState() {
     super.initState();
-    _rolFuture = cargarRolUsuario();
     _criterioSeleccionado = _criteriosOptimizacion.contains(widget.criterio)
         ? widget.criterio!
         : _criteriosOptimizacion.first;
@@ -814,103 +786,7 @@ class _PantallaRutaState extends State<PantallaRuta> {
         foregroundColor: Colors.white,
         actions: [CampanaNotificacionesAdmin(), const MenuPerfilAppBar()],
       ),
-      drawer: Drawer(
-        child: SafeArea(
-          child: FutureBuilder<RolUsuario>(
-            future: _rolFuture,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              final rol = snapshot.data ?? RolUsuario.admin;
-              final esAdmin = puedeAdministrar(rol);
-
-              return Column(
-                children: [
-                  DrawerHeader(
-                    margin: EdgeInsets.zero,
-                    child: Row(
-                      children: [
-                        CircleAvatar(
-                          radius: 28,
-                          backgroundColor: Colors.green[100],
-                          child: Icon(
-                            Icons.local_shipping,
-                            color: Colors.green[800],
-                            size: 32,
-                          ),
-                        ),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: Text(
-                            'Bienvenido, ${nombreUsuarioActual()}',
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                            ),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (esAdmin) ...[
-                    ListTile(
-                      leading: const Icon(Icons.home_outlined),
-                      title: const Text('Inicio'),
-                      onTap: () => _abrirPantalla(context, '/inicio'),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.alt_route),
-                      title: const Text('Rutas'),
-                      onTap: () => _abrirPantalla(context, '/rutas'),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.assignment_outlined),
-                      title: const Text('Asignación de pedidos'),
-                      onTap: () => _abrirPantalla(context, '/asignacion-rutas'),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.monitor_heart_outlined),
-                      title: const Text('Monitoreo de Entregas'),
-                      onTap: () =>
-                          _abrirPantalla(context, '/monitoreo-entregas'),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.people_alt_outlined),
-                      title: const Text('Repartidores'),
-                      onTap: () => _abrirPantalla(context, '/repartidores'),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.inventory_2_outlined),
-                      title: const Text('Inventario'),
-                      onTap: () => _abrirPantalla(context, '/inventario'),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.business_outlined),
-                      title: const Text('Empresas'),
-                      onTap: () => _abrirPantalla(context, '/empresa'),
-                    ),
-                  ] else ...[
-                    ListTile(
-                      leading: const Icon(Icons.route_outlined),
-                      title: const Text('Mi ruta asignada'),
-                      onTap: () => _abrirPantalla(context, '/mi-ruta'),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.fact_check_outlined),
-                      title: const Text('Estado de entregas'),
-                      onTap: () => _abrirPantalla(context, '/estado-entregas'),
-                    ),
-                  ],
-                  const Spacer(),
-                ],
-              );
-            },
-          ),
-        ),
-      ),
+      drawer: const AppMenuDrawer(currentRoute: '/rutas'),
       body: Stack(
         children: [
           GoogleMap(
