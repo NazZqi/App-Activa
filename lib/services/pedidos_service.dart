@@ -1,0 +1,221 @@
+import '../models/cliente.dart';
+import '../models/pedido.dart';
+import 'supabase_rest_service.dart';
+
+/// Acceso a pedidos. Los errores se propagan: una venta no puede perderse en
+/// silencio.
+abstract class PedidosRepository {
+  /// Todos los pedidos si [vendedorEmail] es nulo.
+  Future<List<Pedido>> listar({String? vendedorEmail});
+
+  Future<void> crear(Pedido pedido);
+
+  /// Guarda posicion y prioridad de cada pedido de la ruta.
+  Future<void> guardarOrden(List<Pedido> ruta);
+
+  Future<void> completar(Pedido pedido, CierrePedido cierre);
+
+  /// Solo pedidos pendientes: una venta completada no se borra.
+  Future<void> eliminar(String id);
+
+  Future<List<Cliente>> listarClientes();
+
+  /// Guarda los que no existan; con [actualizar] tambien corrige los que ya
+  /// estan (solo el administrador tiene permiso).
+  Future<void> guardarClientes(
+    List<Cliente> clientes, {
+    bool actualizar = false,
+  });
+}
+
+class SupabasePedidosRepository implements PedidosRepository {
+  SupabasePedidosRepository({SupabaseRestService? rest})
+    : _rest = rest ?? supabaseRest;
+
+  static const _tabla = 'pedidos';
+
+  final SupabaseRestService _rest;
+
+  @override
+  Future<List<Pedido>> listar({String? vendedorEmail}) async {
+    final filas = await _rest.select(
+      _tabla,
+      filters: {
+        if (vendedorEmail != null)
+          'vendedor_email': SupabaseConfig.eq(
+            vendedorEmail.toLowerCase().trim(),
+          ),
+      },
+      order: 'creado.desc',
+      estricto: true,
+    );
+    return filas.map(Pedido.desdeFila).toList();
+  }
+
+  @override
+  Future<void> crear(Pedido pedido) {
+    return _rest.insert(_tabla, pedido.aFilaNueva(), estricto: true);
+  }
+
+  @override
+  Future<void> guardarOrden(List<Pedido> ruta) async {
+    // Un pedido que ya no existe no debe dejar al resto sin reordenar.
+    Object? fallo;
+    for (final pedido in ruta) {
+      try {
+        await _actualizar(pedido.id, {
+          'orden': pedido.orden,
+          'prioridad': pedido.prioridad,
+        });
+      } catch (e) {
+        fallo ??= e;
+      }
+    }
+    if (fallo != null) throw fallo;
+  }
+
+  @override
+  Future<void> completar(Pedido pedido, CierrePedido cierre) {
+    return _actualizar(pedido.id, {
+      'estado': 'completado',
+      'bidones': cierre.bidones,
+      'precio': cierre.precio,
+      'documento': cierre.documento.valor,
+      'forma_pago': cierre.formaPago.valor,
+      'completado': DateTime.now().toUtc().toIso8601String(),
+    });
+  }
+
+  @override
+  Future<void> eliminar(String id) async {
+    final filas = await _rest.deleteDevolviendo(
+      _tabla,
+      filters: {
+        'id': SupabaseConfig.eq(id),
+        'estado': SupabaseConfig.eq('pendiente'),
+      },
+    );
+    if (filas.isEmpty) {
+      throw StateError('El pedido $id ya no estaba pendiente.');
+    }
+  }
+
+  @override
+  Future<List<Cliente>> listarClientes() async {
+    // Supabase entrega como maximo 1000 filas por consulta.
+    const pagina = 1000;
+    final clientes = <Cliente>[];
+    while (true) {
+      final filas = await _rest.select(
+        'clientes',
+        filters: {'offset': '${clientes.length}'},
+        limit: pagina,
+        order: 'nombre,id',
+        estricto: true,
+      );
+      clientes.addAll(filas.map(Cliente.desdeFila));
+      if (filas.length < pagina) return clientes;
+    }
+  }
+
+  @override
+  Future<void> guardarClientes(
+    List<Cliente> clientes, {
+    bool actualizar = false,
+  }) async {
+    final filas = [for (final cliente in clientes) cliente.aFila()];
+    // Supabase exige las mismas columnas en todas las filas de un envio.
+    for (final conNotas in [true, false]) {
+      await _rest.insertarVarios(
+        'clientes',
+        [
+          for (final fila in filas)
+            if (fila.containsKey('notas') == conNotas) fila,
+        ],
+        onConflict: 'id',
+        actualizar: actualizar,
+      );
+    }
+  }
+
+  Future<void> _actualizar(String id, Map<String, dynamic> datos) async {
+    final filas = await _rest.update(
+      _tabla,
+      datos,
+      filters: {'id': SupabaseConfig.eq(id)},
+    );
+    // Sin permiso (RLS) Supabase responde 200 con cero filas.
+    if (filas.isEmpty) {
+      throw StateError('El pedido $id no se pudo actualizar.');
+    }
+  }
+}
+
+/// Repositorio en memoria para la demo y las pruebas.
+class MemoriaPedidosRepository implements PedidosRepository {
+  MemoriaPedidosRepository([
+    Iterable<Pedido> iniciales = const [],
+    Iterable<Cliente> clientes = const [],
+  ]) : _pedidos = [...iniciales],
+       _clientes = {for (final cliente in clientes) cliente.id: cliente};
+
+  final List<Pedido> _pedidos;
+  final Map<String, Cliente> _clientes;
+
+  @override
+  Future<List<Cliente>> listarClientes() async =>
+      _clientes.values.toList()..sort((a, b) => a.nombre.compareTo(b.nombre));
+
+  @override
+  Future<void> guardarClientes(
+    List<Cliente> clientes, {
+    bool actualizar = false,
+  }) async {
+    for (final cliente in clientes) {
+      final anterior = _clientes[cliente.id];
+      if (anterior == null) {
+        _clientes[cliente.id] = cliente;
+      } else if (actualizar) {
+        _clientes[cliente.id] = cliente.notas.isEmpty
+            ? cliente.conNotas(anterior.notas)
+            : cliente;
+      }
+    }
+  }
+
+  @override
+  Future<List<Pedido>> listar({String? vendedorEmail}) async => [
+    for (final pedido in _pedidos)
+      if (vendedorEmail == null || pedido.vendedorEmail == vendedorEmail)
+        pedido,
+  ];
+
+  @override
+  Future<void> crear(Pedido pedido) async => _pedidos.add(pedido);
+
+  @override
+  Future<void> guardarOrden(List<Pedido> ruta) async {
+    ruta.forEach(_reemplazar);
+  }
+
+  @override
+  Future<void> completar(Pedido pedido, CierrePedido cierre) async {
+    _reemplazar(
+      pedido.copyWith(cierre: cierre, fechaCompletado: DateTime.now()),
+    );
+  }
+
+  @override
+  Future<void> eliminar(String id) async {
+    final antes = _pedidos.length;
+    _pedidos.removeWhere((pedido) => pedido.id == id && !pedido.completado);
+    if (_pedidos.length == antes) {
+      throw StateError('El pedido $id ya no estaba pendiente.');
+    }
+  }
+
+  void _reemplazar(Pedido pedido) {
+    final indice = _pedidos.indexWhere((item) => item.id == pedido.id);
+    if (indice != -1) _pedidos[indice] = pedido;
+  }
+}

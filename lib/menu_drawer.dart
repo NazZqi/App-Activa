@@ -20,9 +20,11 @@ class AppMenuDrawer extends StatelessWidget {
 
     final rol = await cargarRolUsuario();
     final esRutaAdmin =
-        routeName != '/mi-ruta' && routeName != '/estado-entregas';
+        routeName != '/mis-pedidos' &&
+        routeName != '/mi-ruta' &&
+        routeName != '/estado-entregas';
     if (esRutaAdmin && !puedeAdministrar(rol)) {
-      navigator.pushReplacementNamed('/mi-ruta');
+      navigator.pushReplacementNamed('/mis-pedidos');
       return;
     }
 
@@ -81,6 +83,12 @@ class AppMenuDrawer extends StatelessWidget {
                     onTap: () => _abrirRuta(context, '/inicio'),
                   ),
                   _DrawerRouteTile(
+                    icon: Icons.receipt_long_outlined,
+                    title: 'Pedidos',
+                    selected: currentRoute == '/pedidos',
+                    onTap: () => _abrirRuta(context, '/pedidos'),
+                  ),
+                  _DrawerRouteTile(
                     icon: Icons.alt_route,
                     title: 'Rutas',
                     selected: currentRoute == '/rutas',
@@ -117,6 +125,12 @@ class AppMenuDrawer extends StatelessWidget {
                     onTap: () => _abrirRuta(context, '/empresa'),
                   ),
                 ] else ...[
+                  _DrawerRouteTile(
+                    icon: Icons.receipt_long_outlined,
+                    title: 'Mis pedidos',
+                    selected: currentRoute == '/mis-pedidos',
+                    onTap: () => _abrirRuta(context, '/mis-pedidos'),
+                  ),
                   _DrawerRouteTile(
                     icon: Icons.route_outlined,
                     title: 'Mi ruta asignada',

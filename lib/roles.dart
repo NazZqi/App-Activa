@@ -132,6 +132,7 @@ Future<void> marcarContrasenaCambiada({SupabaseAuthUser? user}) async {
     return;
   }
 
+  await supabaseAuth.asegurarSesion();
   final token = supabaseAuth.accessToken;
   if (token != null && token.isNotEmpty) {
     final endpoint = Uri.base.resolve('/api/mark-password-changed');
