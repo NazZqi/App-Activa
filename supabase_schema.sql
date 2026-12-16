@@ -463,6 +463,37 @@ create policy "pedidos_vendedor_cambio" on public.pedidos
   )
   with check (vendedor_email = public.ruteando_usuario_email());
 
+-- Ultima posicion de cada vendedor, para armar la ruta desde donde esta.
+create table if not exists public.ubicaciones_vendedores (
+  email text primary key,
+  lat double precision not null,
+  lng double precision not null,
+  actualizado timestamptz not null default now()
+);
+
+grant select, insert, update, delete on public.ubicaciones_vendedores
+  to authenticated;
+alter table public.ubicaciones_vendedores enable row level security;
+
+drop policy if exists "ubicaciones_admin_total" on public.ubicaciones_vendedores;
+create policy "ubicaciones_admin_total" on public.ubicaciones_vendedores
+  for all to authenticated
+  using (public.ruteando_es_admin())
+  with check (public.ruteando_es_admin());
+
+drop policy if exists "ubicaciones_vendedor_propia"
+  on public.ubicaciones_vendedores;
+create policy "ubicaciones_vendedor_propia" on public.ubicaciones_vendedores
+  for all to authenticated
+  using (
+    public.ruteando_es_vendedor_activo()
+    and email = public.ruteando_usuario_email()
+  )
+  with check (
+    public.ruteando_es_vendedor_activo()
+    and email = public.ruteando_usuario_email()
+  );
+
 -- ============================================================
 -- CLIENTES (para no volver a digitar sus datos en cada pedido)
 -- ============================================================

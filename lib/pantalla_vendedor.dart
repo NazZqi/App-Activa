@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'location_service.dart' if (dart.library.js) 'location_service_web.dart';
 import 'models/cliente.dart';
 import 'models/pedido.dart';
 import 'services/pedidos_service.dart';
@@ -19,6 +20,7 @@ class PantallaVendedor extends StatefulWidget {
     required this.nombre,
     this.drawer,
     this.actions,
+    this.ubicar,
   });
 
   final PedidosRepository repositorio;
@@ -26,6 +28,9 @@ class PantallaVendedor extends StatefulWidget {
   final String nombre;
   final Widget? drawer;
   final List<Widget>? actions;
+
+  /// Se reemplaza en las pruebas.
+  final Future<UbicacionActual> Function()? ubicar;
 
   @override
   State<PantallaVendedor> createState() => _PantallaVendedorState();
@@ -40,6 +45,10 @@ class _PantallaVendedorState extends State<PantallaVendedor> {
   Timer? _refresco;
   bool _arrastrando = false;
   bool _abriendoFormulario = false;
+  bool _ubicando = false;
+
+  /// Vacio mientras no se sabe si se pudo compartir la posicion.
+  String _avisoUbicacion = '';
 
   /// Numero de la ultima carga pedida; descarta respuestas atrasadas.
   int _carga = 0;
@@ -48,8 +57,10 @@ class _PantallaVendedorState extends State<PantallaVendedor> {
   void initState() {
     super.initState();
     _cargar();
+    _compartirUbicacion();
     // Asi aparecen los pedidos que envia el admin sin recargar a mano.
     _refresco = Timer.periodic(const Duration(seconds: 30), (_) {
+      _compartirUbicacion();
       if (!_guardando && !_arrastrando) _cargar();
     });
   }
@@ -58,6 +69,29 @@ class _PantallaVendedorState extends State<PantallaVendedor> {
   void dispose() {
     _refresco?.cancel();
     super.dispose();
+  }
+
+  /// El administrador arma la ruta desde donde esta el vendedor.
+  Future<void> _compartirUbicacion() async {
+    if (_ubicando) return;
+    _ubicando = true;
+    var aviso =
+        'Activa la ubicacion para que tus rutas partan desde donde estas.';
+    try {
+      final posicion = await (widget.ubicar ?? obtenerUbicacionActual)()
+          .timeout(const Duration(seconds: 20));
+      aviso = 'No se pudo enviar tu ubicacion al administrador.';
+      await widget.repositorio.guardarUbicacion(
+        widget.vendedorEmail,
+        posicion.latitude,
+        posicion.longitude,
+      );
+      aviso = 'Compartiendo tu ubicacion con el administrador.';
+    } catch (e) {
+      debugPrint('No se pudo compartir la ubicacion: $e');
+    }
+    _ubicando = false;
+    if (mounted) setState(() => _avisoUbicacion = aviso);
   }
 
   Future<void> _cargar() async {
@@ -252,6 +286,8 @@ class _PantallaVendedorState extends State<PantallaVendedor> {
                 '${_completadosHoy.length} completados',
                 style: texto.bodyMedium,
               ),
+              if (_avisoUbicacion.isNotEmpty)
+                Text(_avisoUbicacion, style: texto.bodySmall),
               if (_error != null)
                 Text(
                   _error!,
@@ -379,9 +415,8 @@ class _PantallaVendedorState extends State<PantallaVendedor> {
                   children: [
                     IconButton(
                       tooltip: 'Llamar',
-                      onPressed: () => _abrir(
-                        Uri(scheme: 'tel', path: pedido.telefono),
-                      ),
+                      onPressed: () =>
+                          _abrir(Uri(scheme: 'tel', path: pedido.telefono)),
                       icon: const Icon(Icons.phone),
                     ),
                     IconButton(

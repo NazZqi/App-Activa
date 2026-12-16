@@ -1,9 +1,19 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:ruteando_app/directions_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ruteando_app/models/cliente.dart';
+import 'package:ruteando_app/location_service.dart';
 import 'package:ruteando_app/models/pedido.dart';
+import 'package:ruteando_app/pantalla_ruta.dart';
+import 'package:ruteando_app/widgets/mapa_rutas.dart';
 import 'package:ruteando_app/pantalla_vendedor.dart';
 import 'package:ruteando_app/services/pedidos_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 const _email = 'vendedor@demo.cl';
 
@@ -17,6 +27,38 @@ Pedido _pedido(String id, int orden) => Pedido(
   bidonesSolicitados: 2,
   orden: orden,
   fechaCreacion: DateTime(2026, 1, 1),
+);
+
+/// Nominatim y OSRM simulados. [matriz]: origen y paradas, en ese orden.
+RutasOsm _rutasFalsas(List<List<num>> matriz) => RutasOsm(
+  pausaBusqueda: Duration.zero,
+  cliente: MockClient((peticion) async {
+    final Object cuerpo;
+    if (peticion.url.path == '/search') {
+      cuerpo = [
+        {'lat': '-33.0', 'lon': '-71.0'},
+      ];
+    } else if (peticion.url.path.startsWith('/table')) {
+      cuerpo = {'code': 'Ok', 'distances': matriz, 'durations': matriz};
+    } else {
+      cuerpo = {
+        'code': 'Ok',
+        'routes': [
+          {
+            'distance': 1000,
+            'duration': 600,
+            'geometry': {
+              'coordinates': [
+                [-71.0, -33.0],
+                [-71.1, -33.1],
+              ],
+            },
+          },
+        ],
+      };
+    }
+    return http.Response(jsonEncode(cuerpo), 200);
+  }),
 );
 
 Future<void> _abrir(WidgetTester tester, PedidosRepository repositorio) async {
@@ -177,22 +219,25 @@ void main() {
     expect(await repositorio.listarClientes(), hasLength(1));
   });
 
-  test('volver a guardar un cliente sin notas no borra las que tenia', () async {
-    const base = Cliente(
-      nombre: 'Ana',
-      direccion: 'Calle 1',
-      zona: 'Viña',
-      telefono: '+56911111111',
-      notas: 'Timbre malo',
-    );
-    final repositorio = MemoriaPedidosRepository(const [], const [base]);
+  test(
+    'volver a guardar un cliente sin notas no borra las que tenia',
+    () async {
+      const base = Cliente(
+        nombre: 'Ana',
+        direccion: 'Calle 1',
+        zona: 'Viña',
+        telefono: '+56911111111',
+        notas: 'Timbre malo',
+      );
+      final repositorio = MemoriaPedidosRepository(const [], const [base]);
 
-    await repositorio.guardarClientes([base.conNotas('')], actualizar: true);
+      await repositorio.guardarClientes([base.conNotas('')], actualizar: true);
 
-    final guardado = (await repositorio.listarClientes()).single;
-    expect(guardado.notas, 'Timbre malo');
-    expect(Cliente.desdePedido(_pedido('a', 0)).notas, isEmpty);
-  });
+      final guardado = (await repositorio.listarClientes()).single;
+      expect(guardado.notas, 'Timbre malo');
+      expect(Cliente.desdePedido(_pedido('a', 0)).notas, isEmpty);
+    },
+  );
 
   test('reconoce los titulos aunque se llamen distinto', () {
     final lectura = leerClientes(
@@ -201,6 +246,259 @@ void main() {
 
     expect(lectura.clientes.single.nombre, 'Ana');
     expect(lectura.lineasMalas, isEmpty);
+  });
+
+  test('la ruta optimizada ordena los pedidos con prioritarios primero', () {
+    final ruta = [
+      _pedido('a', 0),
+      _pedido('b', 1),
+      _pedido('c', 2).copyWith(prioridad: true),
+      _pedido('d', 3),
+    ];
+    // La ruta quedo b, c, a; d no entro.
+    final ordenada = aplicarOrdenRuta(ruta, ['b', 'c', 'a']);
+
+    expect(ordenada.map((p) => p.id), ['c', 'b', 'a', 'd']);
+    expect(ordenada.map((p) => p.orden), [0, 1, 2, 3]);
+  });
+
+  testWidgets('Rutas carga como paradas los pedidos del vendedor', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final repositorio = MemoriaPedidosRepository([
+      _pedido('a', 0),
+      _pedido('b', 1),
+    ]);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PantallaRuta(
+          pedidos: repositorio,
+          cargarVendedores: () async => [
+            {'correo': _email, 'nombre': 'Ana'},
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Cargar pedidos'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ana'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Paradas (2)'), findsOneWidget);
+    // Sin ruta generada no hay nada que enviar.
+    expect(find.text('Enviar orden al vendedor'), findsNothing);
+  });
+
+  testWidgets('Rutas envia al vendedor el orden optimizado', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final repositorio = MemoriaPedidosRepository([
+      _pedido('a', 0),
+      _pedido('b', 1),
+    ]);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PantallaRuta(
+          pedidos: repositorio,
+          cargarVendedores: () async => [
+            {'correo': _email, 'nombre': 'Ana'},
+          ],
+          // La matriz hace mas barato visitar primero la segunda parada.
+          rutas: _rutasFalsas([
+            [0, 9, 1],
+            [9, 0, 1],
+            [1, 1, 0],
+          ]),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cargar pedidos'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ana'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Enviar orden al vendedor'));
+    await tester.tap(find.text('Enviar orden al vendedor'));
+    await tester.pumpAndSettle();
+
+    final ruta = ordenarRuta(await repositorio.listar(vendedorEmail: _email));
+    expect(ruta.map((p) => p.id), ['b', 'a']);
+
+    // Al cambiar el origen la ruta deja de valer.
+    await tester.enterText(find.widgetWithText(TextField, 'Origen'), 'Otro');
+    await tester.pump();
+    expect(find.text('Enviar orden al vendedor'), findsNothing);
+    await tester.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('con entregas hoy la ruta parte del GPS del vendedor', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final repositorio = MemoriaPedidosRepository([
+      _pedido('a', 0).copyWith(
+        cierre: const CierrePedido(
+          bidones: 1,
+          precio: 1000,
+          documento: DocumentoVenta.boleta,
+          formaPago: FormaPago.efectivo,
+        ),
+        fechaCompletado: DateTime.now(),
+      ),
+      _pedido('b', 1),
+    ]);
+    await repositorio.guardarUbicacion(_email, -33.1, -71.5);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PantallaRuta(
+          pedidos: repositorio,
+          cargarVendedores: () async => [
+            {'correo': _email, 'nombre': 'Ana'},
+          ],
+          rutas: _rutasFalsas([
+            [0, 1],
+            [1, 0],
+          ]),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cargar pedidos'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ana'));
+    await tester.pumpAndSettle();
+
+    final origen = tester.widget<TextField>(
+      find.widgetWithText(TextField, 'Origen'),
+    );
+    expect(origen.controller!.text, '-33.1,-71.5');
+    await tester.pump(const Duration(seconds: 13));
+  });
+
+  testWidgets('Rutas usa el menu comun, con acceso a pedidos', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const MaterialApp(home: PantallaRuta()));
+    await tester.pumpAndSettle();
+    tester.state<ScaffoldState>(find.byType(Scaffold)).openDrawer();
+    await tester.pumpAndSettle();
+
+    // Sin sesion el rol es repartidor; el admin ve "Pedidos" en el mismo menu.
+    expect(find.text('Mis pedidos'), findsOneWidget);
+  });
+
+  testWidgets('si el servicio falla no queda "Calculando..."', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PantallaRuta(
+          rutas: RutasOsm(
+            cliente: MockClient((_) async => http.Response('', 503)),
+            pausaBusqueda: Duration.zero,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Optimizar ruta'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Calculando...'), findsNothing);
+  });
+
+  test('ordena las paradas por el menor recorrido', () {
+    // Puntos en linea: origen en 0 y paradas en 3, 1 y 2.
+    List<List<double>> matriz(List<double> x) => [
+      for (final a in x) [for (final b in x) (a - b).abs()],
+    ];
+    expect(ordenarParadas(matriz([0, 3, 1, 2])), [2, 3, 1]);
+
+    // Con mas de 12 paradas usa la aproximacion. El vecino cercano dejaria
+    // para el final la unica parada al otro lado; la mejora la pone primero.
+    final x = <double>[0, for (var i = 1; i <= 12; i++) i.toDouble(), -1.5];
+    expect(ordenarParadas(matriz(x)), [13, for (var i = 1; i <= 12; i++) i]);
+  });
+
+  testWidgets('un trazado de un solo punto no rompe el mapa', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: MapaRutas(puntos: [LatLng(-33, -71), LatLng(-33, -71)]),
+      ),
+    );
+
+    expect(tester.takeException(), isNull);
+  });
+
+  test('la ruta parte de Activa en la manana y del vendedor despues', () {
+    final ahora = DateTime(2026, 3, 5, 15);
+    Ubicacion gps(int minutos) => Ubicacion(
+      lat: -33,
+      lng: -71,
+      actualizado: ahora.subtract(Duration(minutes: minutos)),
+    );
+    final entregado = _pedido('a', 0).copyWith(
+      cierre: const CierrePedido(
+        bidones: 1,
+        precio: 1000,
+        documento: DocumentoVenta.boleta,
+        formaPago: FormaPago.efectivo,
+      ),
+      fechaCompletado: ahora.subtract(const Duration(hours: 1)),
+    );
+
+    expect(puntoDePartida([], gps(1), ahora).origen, origenActiva);
+    expect(puntoDePartida([entregado], gps(1), ahora).origen, '-33.0,-71.0');
+    expect(
+      puntoDePartida([entregado], gps(40), ahora).origen,
+      direccionParada(entregado),
+    );
+    // Las entregas de ayer no cuentan.
+    final manana = ahora.add(const Duration(days: 1));
+    expect(puntoDePartida([entregado], null, manana).origen, origenActiva);
+  });
+
+  testWidgets('la app del vendedor comparte su ubicacion', (tester) async {
+    final repositorio = MemoriaPedidosRepository([_pedido('a', 0)]);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PantallaVendedor(
+          repositorio: repositorio,
+          vendedorEmail: _email,
+          nombre: 'Ana',
+          ubicar: () async =>
+              const UbicacionActual(latitude: -33.1, longitude: -71.5),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Compartiendo tu ubicacion'), findsOneWidget);
+    final guardada = await repositorio.ubicacion(_email);
+    expect(guardada!.comoOrigen, '-33.1,-71.5');
+    await tester.pumpWidget(const SizedBox());
   });
 
   test('lee la lista pegada desde Excel y avisa las filas incompletas', () {

@@ -25,11 +25,10 @@ import 'widgets/menu_perfil_appbar.dart';
 import 'widgets/telefono_form_field.dart';
 import 'web_focus_helper.dart'
     if (dart.library.html) 'web_focus_helper_web.dart';
-import 'dart:ui' as ui;
-import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:latlong2/latlong.dart';
 import 'cierre_sesion.dart';
-import 'directions_service.dart'
-    if (dart.library.js) 'directions_service_web.dart';
+import 'directions_service.dart';
+import 'widgets/mapa_rutas.dart';
 
 String _empresaUsuarioKey() => empresaUsuarioKey();
 
@@ -3294,13 +3293,11 @@ class _PantallaRutaAsignadaState extends State<PantallaRutaAsignada> {
   bool _cargando = true;
 
   // Nuevas variables para el Mapa Interactivo
-  Set<Marker> _markers = {};
-  Set<Polyline> _polylines = {};
-  GoogleMapController? _mapController;
+  List<MarcadorMapa> _marcadores = const [];
+  List<LatLng> _puntosRuta = const [];
   bool _cargandoMapa = false;
-  bool _mapGesturesEnabled = true;
-  List<LatLng> _puntosParadasMapa = [];
-  LatLng? _puntoDestinoMapa;
+  List<LatLng> _puntosParadasMapa = const [];
+  int _generacionMapa = 0;
 
   String get _driverEmail {
     try {
@@ -3324,55 +3321,6 @@ class _PantallaRutaAsignadaState extends State<PantallaRutaAsignada> {
     super.dispose();
   }
 
-  // Generador de Marcadores Numerados
-  // Generador de Marcadores Numerados (Tamaño ajustado)
-  Future<BitmapDescriptor> _crearMarcadorNumerado(
-    int numero,
-    Color color,
-  ) async {
-    final ui.PictureRecorder pictureRecorder = ui.PictureRecorder();
-    final Canvas canvas = Canvas(pictureRecorder);
-
-    // Reducimos el tamaño general del lienzo de 110 a 60
-    const double size = 60;
-
-    final Paint paint = Paint()..color = color;
-    final Paint strokePaint = Paint()
-      ..color = Colors.white
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 4.0; // Borde más delgado proporcional al nuevo tamaño
-
-    canvas.drawCircle(const Offset(size / 2, size / 2), size / 2.2, paint);
-    canvas.drawCircle(
-      const Offset(size / 2, size / 2),
-      size / 2.2,
-      strokePaint,
-    );
-
-    final TextPainter painter = TextPainter(textDirection: TextDirection.ltr);
-    painter.text = TextSpan(
-      text: numero.toString(),
-      style: const TextStyle(
-        fontSize: 26, // Reducimos el tamaño de la fuente de 45 a 26
-        color: Colors.white,
-        fontWeight: FontWeight.bold,
-      ),
-    );
-    painter.layout();
-    painter.paint(
-      canvas,
-      Offset((size - painter.width) / 2, (size - painter.height) / 2),
-    );
-
-    final img = await pictureRecorder.endRecording().toImage(
-      size.toInt(),
-      size.toInt(),
-    );
-    final data = await img.toByteData(format: ui.ImageByteFormat.png);
-    // ignore: deprecated_member_use
-    return BitmapDescriptor.fromBytes(data!.buffer.asUint8List());
-  }
-
   void _escucharRutaAsignada() {
     _rutaAsignadaSubscription?.cancel();
     final email = _driverEmail;
@@ -3388,8 +3336,8 @@ class _PantallaRutaAsignadaState extends State<PantallaRutaAsignada> {
         });
 
         // Regenerar marcadores visuales si cambian los datos de fondo
-        if (ruta != null && _polylines.isNotEmpty) {
-          await _actualizarMarcadores(ruta['paradas']);
+        if (ruta != null && _puntosRuta.isNotEmpty) {
+          _actualizarMarcadores(ruta['paradas']);
         }
       },
       onError: (_) {
@@ -3423,6 +3371,8 @@ class _PantallaRutaAsignadaState extends State<PantallaRutaAsignada> {
   }
 
   Future<void> _generarMapaConductor(Map<String, dynamic> ruta) async {
+    // Una recarga deja sin efecto los calculos anteriores.
+    final generacion = ++_generacionMapa;
     final origen = ruta['origen']?.toString() ?? '';
     final paradasRaw = ruta['paradas'] as List? ?? [];
 
@@ -3434,72 +3384,62 @@ class _PantallaRutaAsignadaState extends State<PantallaRutaAsignada> {
     final paradas = paradasRaw
         .map((p) => (p as Map)['texto'].toString())
         .toList();
-    final destino = paradas.last;
-    final paradasIntermedias = paradas.length > 1
-        ? paradas.sublist(0, paradas.length - 1)
-        : <String>[];
 
     try {
-      final rutas = await obtenerRutasGoogle(
+      // El orden ya lo decidio el administrador.
+      final calculada = await rutasOsm.calcular(
         origen: origen,
-        destino: destino,
-        paradas: paradasIntermedias,
+        paradas: paradas,
+        optimizar: false,
       );
 
-      if (rutas.isNotEmpty) {
-        final rutaOptima = rutas.first;
-        _puntosParadasMapa = rutaOptima.puntosParadas;
-        _puntoDestinoMapa = rutaOptima.puntos.last;
-
-        final polyline = Polyline(
-          polylineId: const PolylineId('ruta_conductor'),
-          points: rutaOptima.puntos,
-          color: Colors.blueAccent,
-          width: 6,
-        );
-
-        if (!mounted) return;
-        setState(() {
-          _polylines = {polyline};
-        });
-
-        await _actualizarMarcadores(paradasRaw);
-
-        if (!mounted) return;
-        setState(() => _cargandoMapa = false);
-        _ajustarCamara(rutaOptima.puntos);
-      }
+      if (!mounted || generacion != _generacionMapa) return;
+      setState(() {
+        _puntosRuta = calculada.puntos;
+        _puntosParadasMapa = calculada.puntosParadas;
+        _cargandoMapa = false;
+      });
+      // Los estados pueden haber cambiado mientras se calculaba.
+      _actualizarMarcadores(_rutaAsignada?['paradas'] as List? ?? paradasRaw);
     } catch (e) {
       debugPrint('Error cargando mapa: $e');
-      if (mounted) setState(() => _cargandoMapa = false);
+      if (!mounted || generacion != _generacionMapa) return;
+      setState(() {
+        _puntosRuta = const [];
+        _puntosParadasMapa = const [];
+        _marcadores = const [];
+        _cargandoMapa = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            e is ErrorRuta ? e.mensaje : 'No se pudo cargar el mapa.',
+          ),
+        ),
+      );
     }
   }
 
-  Future<void> _actualizarMarcadores(List<dynamic> paradasRaw) async {
-    final nuevosMarkers = <Marker>{};
+  void _actualizarMarcadores(List<dynamic> paradasRaw) {
     final recorridoIniciado = paradasRaw.any((paradaRaw) {
       final estado = (paradaRaw as Map)['estado']?.toString() ?? 'Pendiente';
       return estado == 'En camino' || estado == 'Entregado';
     });
 
-    if (_polylines.isNotEmpty) {
-      nuevosMarkers.add(
-        Marker(
-          markerId: const MarkerId('origen'),
-          position: _polylines.first.points.first,
-          icon: BitmapDescriptor.defaultMarkerWithHue(
-            BitmapDescriptor.hueGreen,
-          ),
-          infoWindow: const InfoWindow(title: 'Origen'),
+    final nuevos = <MarcadorMapa>[
+      if (_puntosRuta.isNotEmpty)
+        MarcadorMapa(
+          punto: _puntosRuta.first,
+          color: Colors.green,
+          titulo: 'Origen',
         ),
-      );
-    }
+    ];
 
-    for (int i = 0; i < paradasRaw.length; i++) {
-      final position = i < _puntosParadasMapa.length
-          ? _puntosParadasMapa[i]
-          : (_puntoDestinoMapa ?? const LatLng(0, 0));
-
+    for (
+      var i = 0;
+      i < paradasRaw.length && i < _puntosParadasMapa.length;
+      i++
+    ) {
       final estado = paradasRaw[i]['estado']?.toString() ?? 'Pendiente';
 
       Color colorMarcador;
@@ -3513,62 +3453,19 @@ class _PantallaRutaAsignadaState extends State<PantallaRutaAsignada> {
         colorMarcador = Colors.grey;
       }
 
-      final icon = await _crearMarcadorNumerado(i + 1, colorMarcador);
-
-      nuevosMarkers.add(
-        Marker(
-          markerId: MarkerId('parada_$i'),
-          position: position,
-          icon: icon,
-          infoWindow: InfoWindow(
-            title: 'Parada ${i + 1}',
-            snippet: paradasRaw[i]['texto'],
-          ),
+      nuevos.add(
+        MarcadorMapa(
+          punto: _puntosParadasMapa[i],
+          color: colorMarcador,
+          numero: i + 1,
+          titulo: 'Parada ${i + 1}: ${paradasRaw[i]['texto']}',
         ),
       );
     }
 
     if (mounted) {
-      setState(() {
-        _markers = nuevosMarkers;
-      });
+      setState(() => _marcadores = nuevos);
     }
-  }
-
-  void _ajustarCamara(List<LatLng> puntos) {
-    if (_mapController == null || puntos.isEmpty) return;
-
-    double minLat = puntos.first.latitude;
-    double maxLat = puntos.first.latitude;
-    double minLng = puntos.first.longitude;
-    double maxLng = puntos.first.longitude;
-
-    for (final p in puntos) {
-      if (p.latitude < minLat) minLat = p.latitude;
-      if (p.latitude > maxLat) maxLat = p.latitude;
-      if (p.longitude < minLng) minLng = p.longitude;
-      if (p.longitude > maxLng) maxLng = p.longitude;
-    }
-
-    _mapController!.animateCamera(
-      CameraUpdate.newLatLngBounds(
-        LatLngBounds(
-          southwest: LatLng(minLat, minLng),
-          northeast: LatLng(maxLat, maxLng),
-        ),
-        50,
-      ),
-    );
-  }
-
-  void _setMapGesturesEnabled(bool enabled) {
-    if (_mapGesturesEnabled == enabled || !mounted) {
-      return;
-    }
-
-    setState(() {
-      _mapGesturesEnabled = enabled;
-    });
   }
 
   Future<void> _abrirRutaDesdeNotificacion() async {
@@ -3646,7 +3543,7 @@ class _PantallaRutaAsignadaState extends State<PantallaRutaAsignada> {
 
     _rutaAsignada!['paradas'] = paradas;
     await _guardarRutaActualizada(_rutaAsignada!);
-    await _actualizarMarcadores(
+    _actualizarMarcadores(
       paradas,
     ); // Actualiza los colores en el mapa al instante
 
@@ -3700,7 +3597,7 @@ class _PantallaRutaAsignadaState extends State<PantallaRutaAsignada> {
         debugPrint('No se pudo crear la notificacion interna: $e');
       }
     }
-    await _actualizarMarcadores(
+    _actualizarMarcadores(
       paradas,
     ); // Actualiza los colores en el mapa al instante
 
@@ -3776,26 +3673,18 @@ class _PantallaRutaAsignadaState extends State<PantallaRutaAsignada> {
           bottom: 12,
           child: SafeArea(
             top: false,
-            child: MouseRegion(
-              onEnter: (_) => _setMapGesturesEnabled(false),
-              onExit: (_) => _setMapGesturesEnabled(true),
-              child: Listener(
-                behavior: HitTestBehavior.opaque,
-                onPointerDown: (_) => _setMapGesturesEnabled(false),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: 320,
-                    maxHeight: MediaQuery.sizeOf(context).height * 0.82,
-                  ),
-                  child: Material(
-                    elevation: 10,
-                    borderRadius: BorderRadius.circular(16),
-                    color: colors.surface,
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: _buildDetalleRuta(),
-                    ),
-                  ),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: 320,
+                maxHeight: MediaQuery.sizeOf(context).height * 0.82,
+              ),
+              child: Material(
+                elevation: 10,
+                borderRadius: BorderRadius.circular(16),
+                color: colors.surface,
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: _buildDetalleRuta(),
                 ),
               ),
             ),
@@ -3825,21 +3714,7 @@ class _PantallaRutaAsignadaState extends State<PantallaRutaAsignada> {
       return const ColoredBox(color: Color(0xFFE8F5E9));
     }
 
-    return GoogleMap(
-      onMapCreated: (controller) => _mapController = controller,
-      initialCameraPosition: const CameraPosition(
-        target: LatLng(-33.0458, -71.6197),
-        zoom: 13,
-      ),
-      markers: _markers,
-      polylines: _polylines,
-      myLocationEnabled: true,
-      myLocationButtonEnabled: true,
-      scrollGesturesEnabled: _mapGesturesEnabled,
-      zoomGesturesEnabled: _mapGesturesEnabled,
-      rotateGesturesEnabled: _mapGesturesEnabled,
-      tiltGesturesEnabled: _mapGesturesEnabled,
-    );
+    return MapaRutas(puntos: _puntosRuta, marcadores: _marcadores);
   }
 
   Widget _buildEmptyState() {

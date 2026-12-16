@@ -20,6 +20,11 @@ abstract class PedidosRepository {
 
   Future<List<Cliente>> listarClientes();
 
+  /// Reemplaza la posicion del vendedor; no se guarda historial.
+  Future<void> guardarUbicacion(String vendedorEmail, double lat, double lng);
+
+  Future<Ubicacion?> ubicacion(String vendedorEmail);
+
   /// Guarda los que no existan; con [actualizar] tambien corrige los que ya
   /// estan (solo el administrador tiene permiso).
   Future<void> guardarClientes(
@@ -50,6 +55,38 @@ class SupabasePedidosRepository implements PedidosRepository {
       estricto: true,
     );
     return filas.map(Pedido.desdeFila).toList();
+  }
+
+  static const _tablaUbicaciones = 'ubicaciones_vendedores';
+
+  @override
+  Future<void> guardarUbicacion(String vendedorEmail, double lat, double lng) {
+    return _rest.upsert(
+      _tablaUbicaciones,
+      {
+        'email': vendedorEmail.toLowerCase().trim(),
+        'lat': lat,
+        'lng': lng,
+        'actualizado': DateTime.now().toUtc().toIso8601String(),
+      },
+      onConflict: 'email',
+      estricto: true,
+    );
+  }
+
+  @override
+  Future<Ubicacion?> ubicacion(String vendedorEmail) async {
+    final filas = await _rest.select(
+      _tablaUbicaciones,
+      filters: {'email': SupabaseConfig.eq(vendedorEmail.toLowerCase().trim())},
+      limit: 1,
+    );
+    if (filas.isEmpty) return null;
+    return Ubicacion(
+      lat: (filas.first['lat'] as num).toDouble(),
+      lng: (filas.first['lng'] as num).toDouble(),
+      actualizado: DateTime.parse(filas.first['actualizado'] as String),
+    );
   }
 
   @override
@@ -189,6 +226,25 @@ class MemoriaPedidosRepository implements PedidosRepository {
       if (vendedorEmail == null || pedido.vendedorEmail == vendedorEmail)
         pedido,
   ];
+
+  final Map<String, Ubicacion> _ubicaciones = {};
+
+  @override
+  Future<void> guardarUbicacion(
+    String vendedorEmail,
+    double lat,
+    double lng,
+  ) async {
+    _ubicaciones[vendedorEmail.toLowerCase().trim()] = Ubicacion(
+      lat: lat,
+      lng: lng,
+      actualizado: DateTime.now(),
+    );
+  }
+
+  @override
+  Future<Ubicacion?> ubicacion(String vendedorEmail) async =>
+      _ubicaciones[vendedorEmail.toLowerCase().trim()];
 
   @override
   Future<void> crear(Pedido pedido) async => _pedidos.add(pedido);

@@ -4,7 +4,7 @@ class UbicacionActual {
   final double latitude;
   final double longitude;
 
-  String get comoOrigenGoogle => '$latitude,$longitude';
+  String get comoOrigen => '$latitude,$longitude';
 }
 
 Future<UbicacionActual> obtenerUbicacionActual() {
