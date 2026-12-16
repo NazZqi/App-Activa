@@ -408,6 +408,24 @@ as $$
 $$;
 
 grant execute on function public.ruteando_es_vendedor_activo() to authenticated;
+
+-- El registro es publico y cualquiera queda como repartidor: solo se confia en
+-- quien ya recibio un pedido (el primero solo puede enviarlo un admin).
+create or replace function public.ruteando_es_vendedor_autorizado()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select public.ruteando_es_vendedor_activo() and exists (
+    select 1
+    from public.pedidos
+    where vendedor_email = public.ruteando_usuario_email()
+  );
+$$;
+
+grant execute on function public.ruteando_es_vendedor_autorizado() to authenticated;
 grant select, insert, update, delete on public.pedidos to authenticated;
 alter table public.pedidos enable row level security;
 
@@ -429,7 +447,7 @@ drop policy if exists "pedidos_vendedor_alta" on public.pedidos;
 create policy "pedidos_vendedor_alta" on public.pedidos
   for insert to authenticated
   with check (
-    public.ruteando_es_vendedor_activo()
+    public.ruteando_es_vendedor_autorizado()
     and vendedor_email = public.ruteando_usuario_email()
     and estado = 'pendiente'
   );
@@ -472,9 +490,9 @@ create policy "clientes_admin_total" on public.clientes
 drop policy if exists "clientes_vendedor_lectura" on public.clientes;
 create policy "clientes_vendedor_lectura" on public.clientes
   for select to authenticated
-  using (public.ruteando_es_vendedor_activo());
+  using (public.ruteando_es_vendedor_autorizado());
 
 drop policy if exists "clientes_vendedor_alta" on public.clientes;
 create policy "clientes_vendedor_alta" on public.clientes
   for insert to authenticated
-  with check (public.ruteando_es_vendedor_activo());
+  with check (public.ruteando_es_vendedor_autorizado());
