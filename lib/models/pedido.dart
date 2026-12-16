@@ -174,6 +174,29 @@ List<Pedido> ordenarRuta(Iterable<Pedido> pedidos) {
   });
 }
 
+/// Texto de la parada que se envia a Google para este pedido.
+String direccionParada(Pedido pedido) =>
+    '${pedido.direccion}, ${pedido.zona}, Chile';
+
+/// Numera la ruta segun [ids], los pedidos en el orden de la ruta generada.
+/// Los prioritarios quedan primero y los que no estan en [ids] al final.
+List<Pedido> aplicarOrdenRuta(List<Pedido> ruta, List<String> ids) {
+  int posicion(Pedido pedido) {
+    final indice = ids.indexOf(pedido.id);
+    return indice == -1 ? ids.length : indice;
+  }
+
+  final ordenada = [...ruta]
+    ..sort((a, b) {
+      if (a.prioridad != b.prioridad) return a.prioridad ? -1 : 1;
+      final porParada = posicion(a).compareTo(posicion(b));
+      return porParada != 0 ? porParada : a.orden.compareTo(b.orden);
+    });
+  return [
+    for (var i = 0; i < ordenada.length; i++) ordenada[i].copyWith(orden: i),
+  ];
+}
+
 String formatearPesos(int monto) {
   final digitos = monto.abs().toString();
   final partes = StringBuffer();

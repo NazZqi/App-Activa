@@ -8,6 +8,8 @@ import 'directions_service.dart'
     if (dart.library.js) 'directions_service_web.dart';
 import 'location_service.dart' if (dart.library.js) 'location_service_web.dart';
 import 'roles.dart';
+import 'models/pedido.dart';
+import 'services/pedidos_service.dart';
 import 'persistencia_rutas.dart';
 import 'widgets/campana_notificaciones_admin.dart';
 import 'widgets/menu_perfil_appbar.dart';
@@ -23,7 +25,23 @@ typedef _RutaCandidata = ({
 
 class PantallaRuta extends StatefulWidget {
   final String? criterio;
-  const PantallaRuta({super.key, this.criterio});
+
+  /// Se reemplazan en las pruebas.
+  final PedidosRepository? pedidos;
+  final Future<List<Map<String, String>>> Function()? cargarVendedores;
+  final Future<List<RutaGoogle>> Function({
+    required String origen,
+    required String destino,
+    List<String> paradas,
+  })?
+  obtenerRutas;
+  const PantallaRuta({
+    super.key,
+    this.criterio,
+    this.pedidos,
+    this.cargarVendedores,
+    this.obtenerRutas,
+  });
 
   @override
   State<PantallaRuta> createState() => _PantallaRutaState();
@@ -52,6 +70,28 @@ class _PantallaRutaState extends State<PantallaRuta> {
   int _nextParadaId = 1;
 
   GoogleMapController? _mapController;
+  late final PedidosRepository _pedidos =
+      widget.pedidos ?? SupabasePedidosRepository();
+
+  /// Vendedor cuyos pedidos se cargaron como paradas.
+  Map<String, String>? _vendedorPedidos;
+  bool _cargandoPedidos = false;
+
+  /// Pedido de cada parada cargada; se conserva si se corrige su direccion.
+  final Map<int, String> _pedidoDeParada = {};
+
+  /// Pedidos en el orden de la ultima ruta generada.
+  List<String> _pedidosOrdenados = [];
+
+  /// Origen y paradas con los que se genero esa ruta.
+  String? _entradaGenerada;
+
+  String get _entradaActual => [
+    _origenController.text.trim(),
+    for (var i = 0; i < _paradaControllers.length; i++)
+      if (_paradaControllers[i].text.trim().isNotEmpty)
+        '${_paradaIds[i]}:${_paradaControllers[i].text.trim()}',
+  ].join('|');
   bool _mapGesturesEnabled = true;
 
   String _distanciaTotal = 'Sin ruta';
@@ -175,6 +215,134 @@ class _PantallaRutaState extends State<PantallaRuta> {
     }
   }
 
+  void _avisar(String mensaje) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(mensaje)));
+  }
+
+  Future<List<Pedido>> _pendientesDe(Map<String, String> vendedor) async {
+    return ordenarRuta(
+      await _pedidos.listar(
+        vendedorEmail: vendedor['correo']!.toLowerCase().trim(),
+      ),
+    );
+  }
+
+  /// Reemplaza las paradas por los pedidos pendientes de un vendedor.
+  Future<void> _cargarPedidos() async {
+    if (_cargandoPedidos) return;
+    setState(() => _cargandoPedidos = true);
+    try {
+      await _elegirYCargarPedidos();
+    } finally {
+      if (mounted) setState(() => _cargandoPedidos = false);
+    }
+  }
+
+  Future<void> _elegirYCargarPedidos() async {
+    Map<String, String>? vendedor;
+    List<Pedido> ruta;
+    try {
+      final vendedores =
+          await (widget.cargarVendedores ?? cargarRepartidoresAsignables)();
+      if (!mounted) return;
+      if (vendedores.isEmpty) {
+        _avisar('Primero registra un repartidor.');
+        return;
+      }
+      vendedor = await showDialog<Map<String, String>>(
+        context: context,
+        builder: (context) => SimpleDialog(
+          title: const Text('¿Pedidos de qué vendedor?'),
+          children: [
+            for (final item in vendedores)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, item),
+                child: Text(item['nombre'] ?? item['correo']!),
+              ),
+          ],
+        ),
+      );
+      if (vendedor == null) return;
+      ruta = await _pendientesDe(vendedor);
+    } catch (e) {
+      debugPrint('No se pudieron cargar los pedidos: $e');
+      if (mounted) _avisar('No se pudieron cargar los pedidos.');
+      return;
+    }
+    if (!mounted) return;
+    if (ruta.isEmpty) {
+      _avisar('Ese vendedor no tiene pedidos pendientes.');
+      return;
+    }
+
+    // Google admite 25 paradas: entran primero los prioritarios.
+    final elegidos = [
+      ...ruta.where((p) => p.prioridad),
+      ...ruta.where((p) => !p.prioridad),
+    ].take(_maximoParadas).toList();
+
+    setState(() {
+      for (final controller in _paradaControllers) {
+        controller.removeListener(_onCampoRutaCambiado);
+        controller.dispose();
+      }
+      _paradaControllers.clear();
+      _paradaIds.clear();
+      _pedidoDeParada.clear();
+      for (final pedido in elegidos) {
+        _pedidoDeParada[_nextParadaId] = pedido.id;
+        _paradaControllers.add(
+          TextEditingController(text: direccionParada(pedido))
+            ..addListener(_onCampoRutaCambiado),
+        );
+        _paradaIds.add(_nextParadaId++);
+      }
+      _vendedorPedidos = vendedor;
+      // La ruta dibujada ya no corresponde a estas paradas.
+      _polylines = {};
+      _markers = {};
+      _ultimoOrigen = null;
+      _ultimasParadasOrdenadas = [];
+      _pedidosOrdenados = [];
+      _entradaGenerada = null;
+      _distanciaTotal = 'Sin ruta';
+      _tiempoTotal = 'Sin ruta';
+      _estimacionTitulo = 'Estimacion:';
+      _estimacionValor = 'Ingresa origen y paradas';
+      _estado = '${elegidos.length} pedidos cargados.';
+    });
+    if (elegidos.length < ruta.length) {
+      _avisar(
+        'La ruta admite $_maximoParadas paradas: '
+        'entraron ${elegidos.length} de ${ruta.length} pedidos.',
+      );
+    }
+    await _generarRuta();
+  }
+
+  /// Deja la lista del vendedor en el mismo orden de la ruta generada.
+  Future<void> _enviarOrden() async {
+    final vendedor = _vendedorPedidos!;
+    // Se copia antes de esperar: otra carga puede reemplazar la lista.
+    final ids = [..._pedidosOrdenados];
+    try {
+      final ruta = aplicarOrdenRuta(await _pendientesDe(vendedor), ids);
+      await _pedidos.guardarOrden(ruta);
+      if (mounted) {
+        final fuera = ruta.where((p) => !ids.contains(p.id)).length;
+        _avisar(
+          'Orden enviado a ${vendedor['nombre'] ?? vendedor['correo']}.'
+          '${fuera == 0 ? '' : ' Fuera de la ruta, al final: $fuera.'}',
+        );
+      }
+    } catch (e) {
+      debugPrint('No se pudo guardar el orden: $e');
+      if (mounted) _avisar('No se pudo guardar el orden.');
+    }
+  }
+
   Future<void> _generarRuta() async {
     final origen = _origenController.text.trim();
     final paradas = List<_ParadaRuta>.generate(_paradaControllers.length, (
@@ -199,6 +367,7 @@ class _PantallaRutaState extends State<PantallaRuta> {
     }
 
     final cronometro = Stopwatch()..start();
+    final entrada = _entradaActual;
 
     setState(() {
       _cargando = true;
@@ -242,20 +411,18 @@ class _PantallaRutaState extends State<PantallaRuta> {
       );
       final estimacion = _calcularEstimacion(rutaSeleccionada, rutas);
 
-      final paradasOrdenadas = <String>[];
+      final enOrden = <_ParadaRuta>[];
       final orden = rutaSeleccionada.ordenParadas;
       if (orden.isEmpty) {
-        paradasOrdenadas.addAll(
-          rutaCandidata.paradasIntermedias.map((p) => p.texto),
-        );
+        enOrden.addAll(rutaCandidata.paradasIntermedias);
       } else {
         for (final idx in orden) {
           if (idx < rutaCandidata.paradasIntermedias.length) {
-            paradasOrdenadas.add(rutaCandidata.paradasIntermedias[idx].texto);
+            enOrden.add(rutaCandidata.paradasIntermedias[idx]);
           }
         }
       }
-      paradasOrdenadas.add(rutaCandidata.destino.texto);
+      enOrden.add(rutaCandidata.destino);
 
       if (!mounted) return;
 
@@ -277,7 +444,11 @@ class _PantallaRutaState extends State<PantallaRuta> {
       cronometro.stop();
       setState(() {
         _ultimoOrigen = origen;
-        _ultimasParadasOrdenadas = paradasOrdenadas;
+        _ultimasParadasOrdenadas = [for (final p in enOrden) p.texto];
+        _pedidosOrdenados = [
+          for (final p in enOrden) ?_pedidoDeParada[p.id],
+        ];
+        _entradaGenerada = entrada;
         _ultimaDistancia =
             '${(rutaSeleccionada.distanciaMetros / 1000).toStringAsFixed(1)} km';
         _ultimoTiempo =
@@ -367,7 +538,7 @@ class _PantallaRutaState extends State<PantallaRuta> {
     List<_ParadaRuta> paradas,
   ) async {
     if (paradas.length == 1) {
-      final rutas = await obtenerRutasGoogle(
+      final rutas = await (widget.obtenerRutas ?? obtenerRutasGoogle)(
         origen: origen,
         destino: paradas.first.texto,
       );
@@ -391,7 +562,7 @@ class _PantallaRutaState extends State<PantallaRuta> {
         ...paradas.skip(index + 1),
       ];
       futures.add(
-        obtenerRutasGoogle(
+        (widget.obtenerRutas ?? obtenerRutasGoogle)(
           origen: origen,
           destino: destino.texto,
           paradas: paradasIntermedias.map((parada) => parada.texto).toList(),
@@ -893,6 +1064,40 @@ class _PantallaRutaState extends State<PantallaRuta> {
                                   ),
                                 ),
                               ),
+                              const SizedBox(height: 8),
+                              SizedBox(
+                                width: double.infinity,
+                                child: OutlinedButton.icon(
+                                  onPressed: _cargando || _cargandoPedidos
+                                      ? null
+                                      : _cargarPedidos,
+                                  icon: const Icon(
+                                    Icons.receipt_long_outlined,
+                                    size: 18,
+                                  ),
+                                  label: const Text(
+                                    'Cargar pedidos',
+                                    style: TextStyle(fontSize: 13),
+                                  ),
+                                ),
+                              ),
+                              // Si cambian las paradas hay que regenerar.
+                              if (_vendedorPedidos != null &&
+                                  _pedidosOrdenados.isNotEmpty &&
+                                  _entradaGenerada == _entradaActual) ...[
+                                const SizedBox(height: 8),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: FilledButton.icon(
+                                    onPressed: _cargando ? null : _enviarOrden,
+                                    icon: const Icon(Icons.send, size: 18),
+                                    label: const Text(
+                                      'Enviar orden al vendedor',
+                                      style: TextStyle(fontSize: 13),
+                                    ),
+                                  ),
+                                ),
+                              ],
                               const SizedBox(height: 8),
                               Theme(
                                 data: Theme.of(

@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:ruteando_app/directions_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ruteando_app/models/cliente.dart';
 import 'package:ruteando_app/models/pedido.dart';
+import 'package:ruteando_app/pantalla_ruta.dart';
 import 'package:ruteando_app/pantalla_vendedor.dart';
 import 'package:ruteando_app/services/pedidos_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 const _email = 'vendedor@demo.cl';
 
@@ -201,6 +205,107 @@ void main() {
 
     expect(lectura.clientes.single.nombre, 'Ana');
     expect(lectura.lineasMalas, isEmpty);
+  });
+
+  test('la ruta optimizada ordena los pedidos con prioritarios primero', () {
+    final ruta = [
+      _pedido('a', 0),
+      _pedido('b', 1),
+      _pedido('c', 2).copyWith(prioridad: true),
+      _pedido('d', 3),
+    ];
+    // Google devolvio b, c, a; d no entro en la ruta.
+    final ordenada = aplicarOrdenRuta(ruta, ['b', 'c', 'a']);
+
+    expect(ordenada.map((p) => p.id), ['c', 'b', 'a', 'd']);
+    expect(ordenada.map((p) => p.orden), [0, 1, 2, 3]);
+  });
+
+  testWidgets('Rutas carga como paradas los pedidos del vendedor', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final repositorio = MemoriaPedidosRepository([
+      _pedido('a', 0),
+      _pedido('b', 1),
+    ]);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PantallaRuta(
+          pedidos: repositorio,
+          cargarVendedores: () async => [
+            {'correo': _email, 'nombre': 'Ana'},
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Cargar pedidos'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ana'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Paradas (2)'), findsOneWidget);
+    // Sin ruta generada no hay nada que enviar.
+    expect(find.text('Enviar orden al vendedor'), findsNothing);
+  });
+
+  testWidgets('Rutas envia al vendedor el orden optimizado', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final repositorio = MemoriaPedidosRepository([
+      _pedido('a', 0),
+      _pedido('b', 1),
+    ]);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PantallaRuta(
+          pedidos: repositorio,
+          cargarVendedores: () async => [
+            {'correo': _email, 'nombre': 'Ana'},
+          ],
+          // Solo responde la variante que deja la primera parada al final.
+          obtenerRutas:
+              ({required origen, required destino, paradas = const []}) async {
+                final primera = direccionParada(_pedido('a', 0));
+                if (destino != primera) return [];
+                return [
+                  const RutaGoogle(
+                    distanciaMetros: 1000,
+                    duracionSegundos: 600,
+                    puntos: [LatLng(-33, -71), LatLng(-33.1, -71.1)],
+                  ),
+                ];
+              },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cargar pedidos'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ana'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Enviar orden al vendedor'));
+    await tester.tap(find.text('Enviar orden al vendedor'));
+    await tester.pumpAndSettle();
+
+    final ruta = ordenarRuta(await repositorio.listar(vendedorEmail: _email));
+    expect(ruta.map((p) => p.id), ['b', 'a']);
+
+    // Al cambiar el origen la ruta deja de valer.
+    await tester.enterText(find.widgetWithText(TextField, 'Origen'), 'Otro');
+    await tester.pump();
+    expect(find.text('Enviar orden al vendedor'), findsNothing);
+    await tester.pump(const Duration(seconds: 4));
   });
 
   test('lee la lista pegada desde Excel y avisa las filas incompletas', () {
