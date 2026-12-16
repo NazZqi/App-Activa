@@ -1,0 +1,426 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import 'models/cliente.dart';
+import 'models/pedido.dart';
+import 'services/pedidos_service.dart';
+import 'widgets/completar_pedido.dart';
+import 'widgets/formulario_pedido.dart';
+
+/// Pantalla principal del vendedor: la ruta de hoy, ordenable, con prioridad,
+/// cierre de venta y alta de pedidos.
+class PantallaVendedor extends StatefulWidget {
+  const PantallaVendedor({
+    super.key,
+    required this.repositorio,
+    required this.vendedorEmail,
+    required this.nombre,
+    this.drawer,
+    this.actions,
+  });
+
+  final PedidosRepository repositorio;
+  final String vendedorEmail;
+  final String nombre;
+  final Widget? drawer;
+  final List<Widget>? actions;
+
+  @override
+  State<PantallaVendedor> createState() => _PantallaVendedorState();
+}
+
+class _PantallaVendedorState extends State<PantallaVendedor> {
+  List<Pedido> _ruta = [];
+  List<Pedido> _completadosHoy = [];
+  bool _cargando = true;
+  bool _guardando = false;
+  String? _error;
+  Timer? _refresco;
+  bool _arrastrando = false;
+  bool _abriendoFormulario = false;
+
+  /// Numero de la ultima carga pedida; descarta respuestas atrasadas.
+  int _carga = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+    // Asi aparecen los pedidos que envia el admin sin recargar a mano.
+    _refresco = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (!_guardando && !_arrastrando) _cargar();
+    });
+  }
+
+  @override
+  void dispose() {
+    _refresco?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _cargar() async {
+    final carga = ++_carga;
+    try {
+      final pedidos = await widget.repositorio.listar(
+        vendedorEmail: widget.vendedorEmail,
+      );
+      if (!mounted || carga != _carga) return;
+      setState(() {
+        _ruta = ordenarRuta(pedidos);
+        _completadosHoy = pedidos
+            .where(
+              (pedido) =>
+                  pedido.completado &&
+                  DateUtils.isSameDay(pedido.fechaCompletado, DateTime.now()),
+            )
+            .toList();
+        _cargando = false;
+        _error = null;
+      });
+    } catch (e) {
+      debugPrint('No se pudieron cargar los pedidos: $e');
+      if (!mounted || carga != _carga) return;
+      setState(() {
+        _cargando = false;
+        _error = 'No se pudieron cargar los pedidos.';
+      });
+    }
+  }
+
+  void _avisar(String mensaje) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(mensaje)));
+  }
+
+  Future<void> _ejecutar(Future<void> Function() accion, String error) async {
+    _carga++; // Lo que venia en camino ya esta desactualizado.
+    setState(() => _guardando = true);
+    try {
+      await accion();
+    } catch (e) {
+      debugPrint('$error $e');
+      if (mounted) _avisar(error);
+    }
+    await _cargar();
+    if (mounted) setState(() => _guardando = false);
+  }
+
+  Future<void> _guardarRuta(List<Pedido> ruta) {
+    final numerada = [
+      for (var i = 0; i < ruta.length; i++) ruta[i].copyWith(orden: i),
+    ];
+    setState(() => _ruta = numerada);
+    return _ejecutar(
+      () => widget.repositorio.guardarOrden(numerada),
+      'No se pudo guardar el orden.',
+    );
+  }
+
+  Future<void> _mover(int desde, int hasta) async {
+    if (_guardando || desde == hasta) return;
+    if (hasta < 0 || hasta >= _ruta.length) return;
+    final ruta = [..._ruta];
+    ruta.insert(hasta, ruta.removeAt(desde));
+    await _guardarRuta(ruta);
+  }
+
+  /// Marcar prioridad sube el pedido al inicio de la ruta.
+  Future<void> _cambiarPrioridad(int indice) async {
+    if (_guardando) return;
+    final ruta = [..._ruta];
+    final pedido = ruta.removeAt(indice);
+    final prioridad = !pedido.prioridad;
+    ruta.insert(prioridad ? 0 : indice, pedido.copyWith(prioridad: prioridad));
+    await _guardarRuta(ruta);
+  }
+
+  Future<void> _completar(Pedido pedido) async {
+    final cierre = await pedirCierrePedido(context, pedido);
+    if (cierre == null || !mounted) return;
+    await _ejecutar(
+      () => widget.repositorio.completar(pedido, cierre),
+      'No se pudo completar el pedido. Vuelve a intentarlo.',
+    );
+  }
+
+  Future<void> _agregar() async {
+    // Con red lenta un segundo toque abriria otro formulario.
+    if (_abriendoFormulario) return;
+    _abriendoFormulario = true;
+    try {
+      await _agregarPedido();
+    } finally {
+      _abriendoFormulario = false;
+    }
+  }
+
+  Future<void> _agregarPedido() async {
+    var clientes = <Cliente>[];
+    try {
+      clientes = await widget.repositorio.listarClientes().timeout(
+        const Duration(seconds: 5),
+      );
+    } catch (e) {
+      // Sin la lista igual se puede digitar el pedido.
+      debugPrint('No se pudieron cargar los clientes: $e');
+    }
+    if (!mounted) return;
+    final pedido = await pedirPedidoNuevo(
+      context,
+      vendedorEmail: widget.vendedorEmail,
+      clientes: clientes,
+    );
+    if (pedido == null || !mounted) return;
+    final ultimo = _ruta.isEmpty ? 0 : _ruta.last.orden + 1;
+    final primero = _ruta.isEmpty ? 0 : _ruta.first.orden - 1;
+    await _ejecutar(
+      () => widget.repositorio.crear(
+        pedido.copyWith(orden: pedido.prioridad ? primero : ultimo),
+      ),
+      'No se pudo agregar el pedido.',
+    );
+    try {
+      await widget.repositorio.guardarClientes([Cliente.desdePedido(pedido)]);
+    } catch (e) {
+      debugPrint('No se pudo guardar el cliente: $e');
+    }
+  }
+
+  Future<void> _abrir(Uri enlace) async {
+    var abierto = false;
+    try {
+      abierto = await launchUrl(enlace);
+    } catch (e) {
+      debugPrint('No se pudo abrir $enlace: $e');
+    }
+    if (!abierto && mounted) _avisar('No se pudo abrir en este dispositivo.');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Mis pedidos'),
+        backgroundColor: Colors.green[800],
+        foregroundColor: Colors.white,
+        actions: [
+          IconButton(
+            tooltip: 'Actualizar',
+            onPressed: _cargar,
+            icon: const Icon(Icons.refresh),
+          ),
+          ...?widget.actions,
+        ],
+      ),
+      drawer: widget.drawer,
+      floatingActionButton: FloatingActionButton(
+        tooltip: 'Agregar pedido',
+        onPressed: _agregar,
+        child: const Icon(Icons.add),
+      ),
+      body: Material(
+        color: Theme.of(context).colorScheme.surface,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: _cargando
+                ? const Center(child: CircularProgressIndicator())
+                : _buildContenido(),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildContenido() {
+    final texto = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Hola, ${widget.nombre}', style: texto.headlineSmall),
+              Text(
+                'Ruta de hoy: ${_ruta.length} pendientes, '
+                '${_completadosHoy.length} completados',
+                style: texto.bodyMedium,
+              ),
+              if (_error != null)
+                Text(
+                  _error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+            ],
+          ),
+        ),
+        if (_guardando) const LinearProgressIndicator(),
+        Expanded(
+          child: ReorderableListView.builder(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 96),
+            buildDefaultDragHandles: false,
+            itemCount: _ruta.length,
+            onReorderItem: _mover,
+            onReorderStart: (_) {
+              _arrastrando = true;
+              _carga++;
+            },
+            onReorderEnd: (_) => _arrastrando = false,
+            itemBuilder: (context, i) => _buildParada(i),
+            footer: _buildPie(),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPie() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_ruta.isEmpty && _error == null)
+          const Padding(
+            padding: EdgeInsets.all(24),
+            child: Text(
+              'No tienes pedidos pendientes.',
+              textAlign: TextAlign.center,
+            ),
+          ),
+        if (_completadosHoy.isNotEmpty)
+          ExpansionTile(
+            title: Text('Completados hoy (${_completadosHoy.length})'),
+            children: [
+              for (final pedido in _completadosHoy)
+                ListTile(
+                  leading: const Icon(Icons.check_circle, color: Colors.green),
+                  title: Text(pedido.cliente),
+                  subtitle: Text(resumenCierre(pedido.cierre!)),
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  Widget _buildParada(int i) {
+    final pedido = _ruta[i];
+    final texto = Theme.of(context).textTheme;
+    final colors = Theme.of(context).colorScheme;
+    final nuevaZona =
+        i == 0 || _ruta[i - 1].zona.toLowerCase() != pedido.zona.toLowerCase();
+
+    return Column(
+      key: ValueKey(pedido.id),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (nuevaZona)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 12, 4, 4),
+            child: Text(pedido.zona, style: texto.titleMedium),
+          ),
+        Card(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(
+              color: pedido.prioridad ? colors.error : colors.outlineVariant,
+              width: pedido.prioridad ? 2 : 1,
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    CircleAvatar(radius: 14, child: Text('${i + 1}')),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(pedido.cliente, style: texto.titleMedium),
+                    ),
+                    IconButton(
+                      tooltip: pedido.prioridad
+                          ? 'Quitar prioridad'
+                          : 'Marcar prioridad',
+                      onPressed: () => _cambiarPrioridad(i),
+                      icon: Icon(
+                        pedido.prioridad ? Icons.flag : Icons.flag_outlined,
+                        color: pedido.prioridad ? colors.error : null,
+                      ),
+                    ),
+                    ReorderableDragStartListener(
+                      index: i,
+                      child: const Padding(
+                        padding: EdgeInsets.all(8),
+                        child: Icon(Icons.drag_handle),
+                      ),
+                    ),
+                  ],
+                ),
+                if (pedido.prioridad)
+                  Text(
+                    'Prioridad',
+                    style: texto.labelLarge?.copyWith(color: colors.error),
+                  ),
+                Text(pedido.direccion),
+                Text(
+                  '${pedido.bidonesSolicitados} bidones · ${pedido.telefono}',
+                ),
+                if (pedido.notas.isNotEmpty)
+                  Text(pedido.notas, style: texto.bodySmall),
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    IconButton(
+                      tooltip: 'Llamar',
+                      onPressed: () => _abrir(
+                        Uri(scheme: 'tel', path: pedido.telefono),
+                      ),
+                      icon: const Icon(Icons.phone),
+                    ),
+                    IconButton(
+                      tooltip: 'Ver en el mapa',
+                      onPressed: () => _abrir(
+                        Uri.https('www.google.com', '/maps/search/', {
+                          'api': '1',
+                          'query': '${pedido.direccion}, ${pedido.zona}',
+                        }),
+                      ),
+                      icon: const Icon(Icons.map_outlined),
+                    ),
+                    IconButton(
+                      tooltip: 'Subir',
+                      onPressed: i == 0 ? null : () => _mover(i, i - 1),
+                      icon: const Icon(Icons.arrow_upward),
+                    ),
+                    IconButton(
+                      tooltip: 'Bajar',
+                      onPressed: i == _ruta.length - 1
+                          ? null
+                          : () => _mover(i, i + 1),
+                      icon: const Icon(Icons.arrow_downward),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      onPressed: _guardando ? null : () => _completar(pedido),
+                      child: const Text('Completar'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+String resumenCierre(CierrePedido cierre) =>
+    '${cierre.bidones} bidones · ${formatearPesos(cierre.precio)} · '
+    '${cierre.documento.etiqueta} · ${cierre.formaPago.etiqueta}';

@@ -352,3 +352,129 @@ create policy "inventario_movimientos_admin_total" on public.inventario_movimien
   for all to authenticated
   using (public.ruteando_es_admin())
   with check (public.ruteando_es_admin());
+
+-- ============================================================
+-- PEDIDOS (venta y reparto de bidones)
+-- ============================================================
+
+create table if not exists public.pedidos (
+  id text primary key,
+  vendedor_email text not null,
+  cliente text not null,
+  direccion text not null,
+  telefono text not null,
+  zona text not null default '',
+  notas text not null default '',
+  bidones_solicitados integer not null check (bidones_solicitados > 0),
+  prioridad boolean not null default false,
+  orden integer not null default 0,
+  estado text not null default 'pendiente'
+    check (estado in ('pendiente', 'completado')),
+  bidones integer check (bidones > 0),
+  precio integer check (precio > 0),
+  documento text check (documento in ('boleta', 'factura')),
+  forma_pago text check (
+    forma_pago in ('efectivo', 'tarjeta', 'transferencia', 'link_pago')
+  ),
+  creado timestamptz not null default now(),
+  completado timestamptz,
+  -- Un pedido completado siempre lleva los datos de la venta.
+  check (
+    estado = 'pendiente'
+    or (
+      bidones is not null and precio is not null and documento is not null
+      and forma_pago is not null and completado is not null
+    )
+  )
+);
+
+create index if not exists pedidos_vendedor_idx
+  on public.pedidos (vendedor_email, estado);
+
+create or replace function public.ruteando_es_vendedor_activo()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.roles_usuarios
+    where id = public.ruteando_usuario_email()
+      and rol = 'repartidor'
+      and deshabilitado = false
+  );
+$$;
+
+grant execute on function public.ruteando_es_vendedor_activo() to authenticated;
+grant select, insert, update, delete on public.pedidos to authenticated;
+alter table public.pedidos enable row level security;
+
+drop policy if exists "pedidos_admin_total" on public.pedidos;
+create policy "pedidos_admin_total" on public.pedidos
+  for all to authenticated
+  using (public.ruteando_es_admin())
+  with check (public.ruteando_es_admin());
+
+drop policy if exists "pedidos_vendedor_lectura" on public.pedidos;
+create policy "pedidos_vendedor_lectura" on public.pedidos
+  for select to authenticated
+  using (
+    public.ruteando_es_vendedor_activo()
+    and vendedor_email = public.ruteando_usuario_email()
+  );
+
+drop policy if exists "pedidos_vendedor_alta" on public.pedidos;
+create policy "pedidos_vendedor_alta" on public.pedidos
+  for insert to authenticated
+  with check (
+    public.ruteando_es_vendedor_activo()
+    and vendedor_email = public.ruteando_usuario_email()
+    and estado = 'pendiente'
+  );
+
+-- El vendedor ordena y completa sus pedidos; ya completados no se editan.
+drop policy if exists "pedidos_vendedor_cambio" on public.pedidos;
+create policy "pedidos_vendedor_cambio" on public.pedidos
+  for update to authenticated
+  using (
+    public.ruteando_es_vendedor_activo()
+    and vendedor_email = public.ruteando_usuario_email()
+    and estado = 'pendiente'
+  )
+  with check (vendedor_email = public.ruteando_usuario_email());
+
+-- ============================================================
+-- CLIENTES (para no volver a digitar sus datos en cada pedido)
+-- ============================================================
+
+create table if not exists public.clientes (
+  id text primary key, -- nombre|direccion normalizados
+  nombre text not null,
+  direccion text not null,
+  zona text not null default '',
+  telefono text not null default '',
+  notas text not null default '',
+  creado timestamptz not null default now()
+);
+
+grant select, insert, update, delete on public.clientes to authenticated;
+alter table public.clientes enable row level security;
+
+drop policy if exists "clientes_admin_total" on public.clientes;
+create policy "clientes_admin_total" on public.clientes
+  for all to authenticated
+  using (public.ruteando_es_admin())
+  with check (public.ruteando_es_admin());
+
+-- El vendedor los consulta y agrega nuevos; solo el admin los corrige.
+drop policy if exists "clientes_vendedor_lectura" on public.clientes;
+create policy "clientes_vendedor_lectura" on public.clientes
+  for select to authenticated
+  using (public.ruteando_es_vendedor_activo());
+
+drop policy if exists "clientes_vendedor_alta" on public.clientes;
+create policy "clientes_vendedor_alta" on public.clientes
+  for insert to authenticated
+  with check (public.ruteando_es_vendedor_activo());

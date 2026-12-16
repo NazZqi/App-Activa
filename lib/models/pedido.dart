@@ -1,0 +1,185 @@
+enum DocumentoVenta {
+  boleta('boleta', 'Boleta'),
+  factura('factura', 'Factura');
+
+  const DocumentoVenta(this.valor, this.etiqueta);
+
+  final String valor;
+  final String etiqueta;
+
+  static DocumentoVenta? desdeValor(Object? valor) {
+    for (final item in values) {
+      if (item.valor == valor) return item;
+    }
+    return null;
+  }
+}
+
+enum FormaPago {
+  efectivo('efectivo', 'Efectivo'),
+  tarjeta('tarjeta', 'Tarjeta'),
+  transferencia('transferencia', 'Transferencia'),
+  linkPago('link_pago', 'Link de pago');
+
+  const FormaPago(this.valor, this.etiqueta);
+
+  final String valor;
+  final String etiqueta;
+
+  static FormaPago? desdeValor(Object? valor) {
+    for (final item in values) {
+      if (item.valor == valor) return item;
+    }
+    return null;
+  }
+}
+
+/// Datos que el vendedor registra al completar un pedido.
+class CierrePedido {
+  const CierrePedido({
+    required this.bidones,
+    required this.precio,
+    required this.documento,
+    required this.formaPago,
+  });
+
+  final int bidones;
+
+  /// Total cobrado, en pesos.
+  final int precio;
+  final DocumentoVenta documento;
+  final FormaPago formaPago;
+}
+
+class Pedido {
+  const Pedido({
+    required this.id,
+    required this.vendedorEmail,
+    required this.cliente,
+    required this.direccion,
+    required this.telefono,
+    required this.zona,
+    required this.bidonesSolicitados,
+    required this.fechaCreacion,
+    this.notas = '',
+    this.prioridad = false,
+    this.orden = 0,
+    this.cierre,
+    this.fechaCompletado,
+  });
+
+  final String id;
+  final String vendedorEmail;
+  final String cliente;
+  final String direccion;
+  final String telefono;
+
+  /// Comuna o sector; agrupa la ruta del dia.
+  final String zona;
+  final int bidonesSolicitados;
+  final String notas;
+  final bool prioridad;
+  final int orden;
+  final DateTime fechaCreacion;
+  final CierrePedido? cierre;
+  final DateTime? fechaCompletado;
+
+  bool get completado => cierre != null;
+
+  Pedido copyWith({
+    bool? prioridad,
+    int? orden,
+    CierrePedido? cierre,
+    DateTime? fechaCompletado,
+  }) {
+    return Pedido(
+      id: id,
+      vendedorEmail: vendedorEmail,
+      cliente: cliente,
+      direccion: direccion,
+      telefono: telefono,
+      zona: zona,
+      bidonesSolicitados: bidonesSolicitados,
+      fechaCreacion: fechaCreacion,
+      notas: notas,
+      prioridad: prioridad ?? this.prioridad,
+      orden: orden ?? this.orden,
+      cierre: cierre ?? this.cierre,
+      fechaCompletado: fechaCompletado ?? this.fechaCompletado,
+    );
+  }
+
+  factory Pedido.desdeFila(Map<String, dynamic> fila) {
+    final documento = DocumentoVenta.desdeValor(fila['documento']);
+    final formaPago = FormaPago.desdeValor(fila['forma_pago']);
+    final completado =
+        fila['estado'] == 'completado' &&
+        documento != null &&
+        formaPago != null;
+
+    return Pedido(
+      id: fila['id'].toString(),
+      vendedorEmail: fila['vendedor_email']?.toString() ?? '',
+      cliente: fila['cliente']?.toString() ?? '',
+      direccion: fila['direccion']?.toString() ?? '',
+      telefono: fila['telefono']?.toString() ?? '',
+      zona: fila['zona']?.toString() ?? '',
+      bidonesSolicitados: _entero(fila['bidones_solicitados']),
+      notas: fila['notas']?.toString() ?? '',
+      prioridad: fila['prioridad'] == true,
+      orden: _entero(fila['orden']),
+      fechaCreacion: _fecha(fila['creado']) ?? DateTime.now(),
+      cierre: completado
+          ? CierrePedido(
+              bidones: _entero(fila['bidones']),
+              precio: _entero(fila['precio']),
+              documento: documento,
+              formaPago: formaPago,
+            )
+          : null,
+      fechaCompletado: _fecha(fila['completado']),
+    );
+  }
+
+  /// Columnas para crear el pedido. El cierre se guarda por separado.
+  Map<String, dynamic> aFilaNueva() => {
+    'id': id,
+    'vendedor_email': vendedorEmail.toLowerCase().trim(),
+    'cliente': cliente,
+    'direccion': direccion,
+    'telefono': telefono,
+    'zona': zona,
+    'bidones_solicitados': bidonesSolicitados,
+    'notas': notas,
+    'prioridad': prioridad,
+    'orden': orden,
+    'estado': 'pendiente',
+    'creado': fechaCreacion.toUtc().toIso8601String(),
+  };
+
+  static int _entero(Object? valor) =>
+      valor is num ? valor.toInt() : int.tryParse('$valor') ?? 0;
+
+  static DateTime? _fecha(Object? valor) =>
+      DateTime.tryParse(valor?.toString() ?? '')?.toLocal();
+}
+
+/// Ruta pendiente en el orden que definio el vendedor.
+List<Pedido> ordenarRuta(Iterable<Pedido> pedidos) {
+  return pedidos.where((pedido) => !pedido.completado).toList()..sort((a, b) {
+    final porOrden = a.orden.compareTo(b.orden);
+    return porOrden != 0
+        ? porOrden
+        : a.fechaCreacion.compareTo(b.fechaCreacion);
+  });
+}
+
+String formatearPesos(int monto) {
+  final digitos = monto.abs().toString();
+  final partes = StringBuffer();
+  for (var i = 0; i < digitos.length; i++) {
+    if (i > 0 && (digitos.length - i) % 3 == 0) partes.write('.');
+    partes.write(digitos[i]);
+  }
+  return '${monto < 0 ? '-' : ''}\$$partes';
+}

@@ -39,10 +39,12 @@ class SupabaseRestService {
     String select = '*',
     int? limit,
     String? order,
+    bool estricto = false,
   }) async {
     if (!isConfigured) {
       return [];
     }
+    await SupabaseConfig.renovarSesion?.call();
 
     final query = <String, String>{'select': select, ...?filters};
     if (limit != null) {
@@ -55,6 +57,13 @@ class SupabaseRestService {
     final response = await _client.get(_uri(table, query), headers: _headers);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       debugPrint('Supabase select $table fallo: ${response.body}');
+      if (estricto) {
+        throw SupabaseRestException(
+          'No se pudo leer $table.',
+          response.statusCode,
+          response.body,
+        );
+      }
       return [];
     }
 
@@ -77,6 +86,7 @@ class SupabaseRestService {
     if (!isConfigured) {
       return;
     }
+    await SupabaseConfig.renovarSesion?.call();
 
     final query = onConflict == null ? null : {'on_conflict': onConflict};
     final response = await _client.post(
@@ -101,6 +111,7 @@ class SupabaseRestService {
     if (!isConfigured) {
       return [];
     }
+    await SupabaseConfig.renovarSesion?.call();
 
     final response = await _client.patch(
       _uri(table, filters),
@@ -133,10 +144,15 @@ class SupabaseRestService {
         .toList();
   }
 
-  Future<void> insert(String table, Map<String, dynamic> data) async {
+  Future<void> insert(
+    String table,
+    Map<String, dynamic> data, {
+    bool estricto = false,
+  }) async {
     if (!isConfigured) {
       return;
     }
+    await SupabaseConfig.renovarSesion?.call();
 
     final response = await _client.post(
       _uri(table),
@@ -146,6 +162,71 @@ class SupabaseRestService {
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
       debugPrint('Supabase insert $table fallo: ${response.body}');
+      if (estricto) {
+        throw SupabaseRestException(
+          'No se pudo crear en $table.',
+          response.statusCode,
+          response.body,
+        );
+      }
+    }
+  }
+
+  /// Borra y devuelve las filas borradas; lanza si Supabase rechaza.
+  Future<List<Map<String, dynamic>>> deleteDevolviendo(
+    String table, {
+    required Map<String, String> filters,
+  }) async {
+    if (!isConfigured) {
+      return [];
+    }
+    await SupabaseConfig.renovarSesion?.call();
+
+    final response = await _client.delete(
+      _uri(table, filters),
+      headers: {..._headers, 'Prefer': 'return=representation'},
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw SupabaseRestException(
+        'No se pudo borrar en $table.',
+        response.statusCode,
+        response.body,
+      );
+    }
+
+    final decoded = jsonDecode(response.body);
+    return decoded is List
+        ? decoded
+              .whereType<Map>()
+              .map((item) => Map<String, dynamic>.from(item))
+              .toList()
+        : [];
+  }
+
+  /// Inserta en bloque; las filas repetidas se omiten o se actualizan.
+  Future<void> insertarVarios(
+    String table,
+    List<Map<String, dynamic>> filas, {
+    required String onConflict,
+    bool actualizar = false,
+  }) async {
+    if (!isConfigured || filas.isEmpty) {
+      return;
+    }
+    await SupabaseConfig.renovarSesion?.call();
+
+    final resolucion = actualizar ? 'merge-duplicates' : 'ignore-duplicates';
+    final response = await _client.post(
+      _uri(table, {'on_conflict': onConflict}),
+      headers: {..._headers, 'Prefer': 'resolution=$resolucion,return=minimal'},
+      body: jsonEncode(filas),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw SupabaseRestException(
+        'No se pudo guardar en $table.',
+        response.statusCode,
+        response.body,
+      );
     }
   }
 
@@ -156,6 +237,7 @@ class SupabaseRestService {
     if (!isConfigured) {
       return;
     }
+    await SupabaseConfig.renovarSesion?.call();
 
     final response = await _client.delete(
       _uri(table, filters),
@@ -180,6 +262,9 @@ class SupabaseRestException implements Exception {
 
 class SupabaseConfig {
   static String? accessToken;
+
+  /// Lo fija el servicio de autenticacion al iniciar sesion.
+  static Future<void> Function()? renovarSesion;
 
   static const restUrl = String.fromEnvironment(
     'SUPABASE_REST_URL',

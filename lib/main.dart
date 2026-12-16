@@ -10,6 +10,9 @@ import 'pantalla_asignacion_ruta.dart';
 import 'roles.dart';
 import 'pantalla_monitoreo_entregas.dart';
 import 'pantalla_inventario.dart';
+import 'pantalla_pedidos_admin.dart';
+import 'pantalla_vendedor.dart';
+import 'services/pedidos_service.dart';
 import 'perfil_usuario.dart';
 import 'services/app_settings_service.dart';
 import 'services/inventario_service.dart';
@@ -229,17 +232,26 @@ class _RuteandoAppState extends State<RuteandoApp> {
     '/login',
   );
   late final _FondoRutaObserver _fondoRutaObserver;
+  final _navegador = GlobalKey<NavigatorState>();
+  StreamSubscription<void>? _sesionExpirada;
 
   @override
   void initState() {
     super.initState();
     _fondoRutaObserver = _FondoRutaObserver(_rutaActualNotifier);
     appSettingsService.addListener(_actualizarConfiguracion);
+    _sesionExpirada = supabaseAuth.sesionExpirada.listen((_) {
+      _navegador.currentState?.pushNamedAndRemoveUntil(
+        '/login',
+        (route) => false,
+      );
+    });
   }
 
   @override
   void dispose() {
     appSettingsService.removeListener(_actualizarConfiguracion);
+    _sesionExpirada?.cancel();
     _fondoRutaObserver.dispose();
     _rutaActualNotifier.dispose();
     super.dispose();
@@ -364,6 +376,7 @@ class _RuteandoAppState extends State<RuteandoApp> {
         ),
       ),
       // StreamBuilder escucha automáticamente si Supabase Auth tiene un usuario activo
+      navigatorKey: _navegador,
       navigatorObservers: [_fondoRutaObserver],
       routes: {
         '/login': (context) => const PantallaLogin(),
@@ -381,6 +394,15 @@ class _RuteandoAppState extends State<RuteandoApp> {
             const PantallaProtegidaAdmin(pantalla: PantallaInventario()),
         '/empresa': (context) =>
             const PantallaProtegidaAdmin(pantalla: PantallaRegistroEmpresa()),
+        '/pedidos': (context) => PantallaProtegidaAdmin(
+          pantalla: PantallaPedidosAdmin(
+            repositorio: SupabasePedidosRepository(),
+            cargarVendedores: cargarRepartidoresAsignables,
+            drawer: _buildMenuDrawer(context, currentRoute: '/pedidos'),
+            actions: _accionesAdmin(context),
+          ),
+        ),
+        '/mis-pedidos': (context) => _pantallaVendedor(context),
         '/mi-ruta': (context) => const PantallaRutaAsignada(),
         '/estado-entregas': (context) => const PantallaEstadoEntregas(),
       },
@@ -543,7 +565,7 @@ class _AuthGateState extends State<_AuthGate> {
             if (estado.rol == RolUsuario.repartidor) {
               return estado.debeCambiarContrasena
                   ? const PantallaCambioContrasenaObligatorio()
-                  : const PantallaRutaAsignada();
+                  : _pantallaVendedor(context);
             }
 
             return const PantallaPrincipal();
@@ -598,7 +620,7 @@ class PantallaProtegidaAdmin extends StatelessWidget {
         }
 
         final rol = snapshot.data ?? RolUsuario.repartidor;
-        return puedeAdministrar(rol) ? pantalla : const PantallaRutaAsignada();
+        return puedeAdministrar(rol) ? pantalla : _pantallaVendedor(context);
       },
     );
   }
@@ -614,6 +636,16 @@ List<Widget> _accionesPerfil(BuildContext context) {
 
 List<Widget> _accionesAdmin(BuildContext context) {
   return [CampanaNotificacionesAdmin(), ..._accionesPerfil(context)];
+}
+
+Widget _pantallaVendedor(BuildContext context) {
+  return PantallaVendedor(
+    repositorio: SupabasePedidosRepository(),
+    vendedorEmail: supabaseAuth.currentUser?.email.toLowerCase().trim() ?? '',
+    nombre: nombreUsuarioActual(),
+    drawer: _buildMenuDrawer(context, currentRoute: '/mis-pedidos'),
+    actions: _accionesPerfil(context),
+  );
 }
 
 // ==========================================
@@ -746,6 +778,14 @@ class _PantallaPrincipalState extends State<PantallaPrincipal> {
                 onTap: () {
                   liberarFocoPlataforma();
                   Navigator.pop(context);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.receipt_long_outlined),
+                title: const Text('Pedidos'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _abrirRutaInicio(context, '/pedidos');
                 },
               ),
               ListTile(
@@ -1046,6 +1086,13 @@ class _InicioSidebar extends StatelessWidget {
                   height: itemHeight,
                   compacto: compacto,
                   onTap: () => onAbrirRuta('/inicio'),
+                ),
+                _InicioSidebarItem(
+                  icon: Icons.receipt_long_outlined,
+                  title: 'Pedidos',
+                  height: itemHeight,
+                  compacto: compacto,
+                  onTap: () => onAbrirRuta('/pedidos'),
                 ),
                 _InicioSidebarItem(
                   icon: Icons.alt_route,
@@ -4552,7 +4599,7 @@ class _PantallaCambioContrasenaObligatorioState
         return;
       }
 
-      Navigator.of(context).pushReplacementNamed('/mi-ruta');
+      Navigator.of(context).pushReplacementNamed('/mis-pedidos');
     } on AppAuthException catch (e) {
       setState(() {
         _isSaving = false;
@@ -4771,7 +4818,7 @@ class _PantallaLoginState extends State<PantallaLogin> {
         } else {
           Navigator.of(
             context,
-          ).pushNamedAndRemoveUntil('/mi-ruta', (route) => false);
+          ).pushNamedAndRemoveUntil('/mis-pedidos', (route) => false);
         }
         return;
       }

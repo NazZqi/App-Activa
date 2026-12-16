@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import 'supabase_rest_service.dart';
@@ -42,17 +43,30 @@ class SupabaseAuthSession {
     required this.accessToken,
     required this.refreshToken,
     required this.user,
+    this.expira,
   });
 
   final String accessToken;
   final String refreshToken;
   final SupabaseAuthUser user;
+
+  /// Cuando vence [accessToken]; nulo si Supabase no lo informa.
+  final DateTime? expira;
 }
 
 class SupabaseAuthService {
-  SupabaseAuthService({http.Client? client}) : _client = client ?? http.Client();
+  SupabaseAuthService({http.Client? client, DateTime Function()? ahora})
+    : _client = client ?? http.Client(),
+      _ahora = ahora ?? DateTime.now;
+
+  /// Se renueva un poco antes para que ningun pedido salga con token vencido.
+  static const _margen = Duration(minutes: 1);
 
   final http.Client _client;
+  final DateTime Function() _ahora;
+  final _sesionesExpiradas = StreamController<void>.broadcast();
+  Future<void>? _renovacion;
+  bool _cerrando = false;
   final _authChanges = StreamController<SupabaseAuthUser?>.broadcast();
   SupabaseAuthSession? _session;
 
@@ -61,6 +75,49 @@ class SupabaseAuthService {
   Stream<SupabaseAuthUser?> authStateChanges() async* {
     yield currentUser;
     yield* _authChanges.stream;
+  }
+
+  /// Avisa cuando Supabase ya no permite renovar y hay que volver a entrar.
+  Stream<void> get sesionExpirada => _sesionesExpiradas.stream;
+
+  /// Renueva el token si esta por vencer. Se llama antes de cada peticion.
+  Future<void> asegurarSesion() {
+    final expira = _session?.expira;
+    if (expira == null || _ahora().isBefore(expira.subtract(_margen))) {
+      return Future.value();
+    }
+    // Una sola renovacion a la vez: cada refresh_token sirve una vez.
+    return _renovacion ??= _renovar().whenComplete(() => _renovacion = null);
+  }
+
+  Future<void> _renovar() async {
+    final actual = _session!;
+    try {
+      final response = await _client
+          .post(
+            _authUri('token', {'grant_type': 'refresh_token'}),
+            headers: _headers,
+            body: jsonEncode({'refresh_token': actual.refreshToken}),
+          )
+          // Un socket colgado dejaria esperando a todas las peticiones.
+          .timeout(const Duration(seconds: 10));
+      // Se cerro sesion o entro otra cuenta mientras tanto.
+      if (_session?.refreshToken != actual.refreshToken) return;
+
+      if (const [400, 401, 403].contains(response.statusCode)) {
+        _session = null;
+        SupabaseConfig.accessToken = null;
+        _authChanges.add(null);
+        if (!_cerrando) _sesionesExpiradas.add(null);
+        return;
+      }
+
+      _session = _sessionFromJson(_decode(response));
+      SupabaseConfig.accessToken = _session!.accessToken;
+    } catch (e) {
+      // Sin red o error del servidor: se reintenta en la proxima peticion.
+      debugPrint('No se pudo renovar la sesion: $e');
+    }
   }
 
   Uri _authUri(String path, [Map<String, String>? query]) {
@@ -97,6 +154,7 @@ class SupabaseAuthService {
     final decoded = _decode(response);
     _session = _sessionFromJson(decoded);
     SupabaseConfig.accessToken = _session?.accessToken;
+    SupabaseConfig.renovarSesion = asegurarSesion;
     _authChanges.add(_session?.user);
     return _session!;
   }
@@ -107,7 +165,6 @@ class SupabaseAuthService {
     String? name,
     bool keepCurrentSession = false,
   }) async {
-    final previous = _session;
     final response = await _client.post(
       _authUri('signup'),
       headers: _headers,
@@ -125,10 +182,8 @@ class SupabaseAuthService {
     if (!keepCurrentSession && sessionJson is Map) {
       _session = _sessionFromJson(Map<String, dynamic>.from(sessionJson));
       SupabaseConfig.accessToken = _session?.accessToken;
+      SupabaseConfig.renovarSesion = asegurarSesion;
       _authChanges.add(_session?.user);
-    } else {
-      _session = previous;
-      SupabaseConfig.accessToken = previous?.accessToken;
     }
 
     return user;
@@ -139,6 +194,7 @@ class SupabaseAuthService {
     required String password,
     String? name,
   }) async {
+    await asegurarSesion();
     final token = _session?.accessToken;
     if (token == null || token.isEmpty) {
       throw const SupabaseAuthException('Sesion de administrador requerida.', 401);
@@ -217,6 +273,7 @@ class SupabaseAuthService {
   }
 
   Future<void> updatePassword(String password) async {
+    await asegurarSesion();
     final response = await _client.put(
       _authUri('user'),
       headers: _authHeaders,
@@ -226,6 +283,7 @@ class SupabaseAuthService {
   }
 
   Future<void> updateDisplayName(String name) async {
+    await asegurarSesion();
     final response = await _client.put(
       _authUri('user'),
       headers: _authHeaders,
@@ -235,10 +293,13 @@ class SupabaseAuthService {
     );
     final decoded = _decode(response);
     final updated = SupabaseAuthUser.fromJson(decoded);
+    final actual = _session;
+    if (actual == null) return;
     _session = SupabaseAuthSession(
-      accessToken: _session!.accessToken,
-      refreshToken: _session!.refreshToken,
+      accessToken: actual.accessToken,
+      refreshToken: actual.refreshToken,
       user: updated,
+      expira: actual.expira,
     );
     _authChanges.add(updated);
   }
@@ -253,6 +314,10 @@ class SupabaseAuthService {
   }
 
   Future<void> signOut() async {
+    // Con un token vencido Supabase no revoca el refresh_token.
+    _cerrando = true;
+    await asegurarSesion();
+    _cerrando = false;
     if (_session != null) {
       await _client.post(_authUri('logout'), headers: _authHeaders);
     }
@@ -285,7 +350,11 @@ class SupabaseAuthService {
     if (userJson is! Map) {
       throw const SupabaseAuthException('Supabase no devolvio usuario.', 500);
     }
+    final segundos = json['expires_in'];
     return SupabaseAuthSession(
+      expira: segundos is num
+          ? _ahora().add(Duration(seconds: segundos.toInt()))
+          : null,
       accessToken: json['access_token']?.toString() ?? '',
       refreshToken: json['refresh_token']?.toString() ?? '',
       user: SupabaseAuthUser.fromJson(Map<String, dynamic>.from(userJson)),
