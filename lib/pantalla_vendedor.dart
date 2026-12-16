@@ -180,7 +180,8 @@ class _PantallaVendedorState extends State<PantallaVendedor> {
       () => widget.repositorio.crear(
         pedido.copyWith(orden: pedido.prioridad ? primero : ultimo),
       ),
-      'No se pudo agregar el pedido.',
+      'No se pudo agregar el pedido. Si eres nuevo, el primero '
+          'debe enviártelo el administrador.',
     );
     try {
       await widget.repositorio.guardarClientes([Cliente.desdePedido(pedido)]);

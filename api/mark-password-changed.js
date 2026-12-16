@@ -56,13 +56,11 @@ module.exports = async function handler(req, res) {
       return json(res, 401, { error: 'Sesion invalida.' });
     }
 
-    await supabaseFetch('/rest/v1/roles_usuarios?on_conflict=id', {
-      method: 'POST',
+    // Solo se quita el aviso: el rol y la deshabilitacion no los decide el usuario.
+    await supabaseFetch(`/rest/v1/roles_usuarios?id=eq.${encodeURIComponent(email)}`, {
+      method: 'PATCH',
       serviceRole: true,
       body: {
-        id: email,
-        rol: 'repartidor',
-        deshabilitado: false,
         debeCambiarContrasena: false,
         contrasenaTemporalVisible: '****',
         actualizado: new Date().toISOString(),
