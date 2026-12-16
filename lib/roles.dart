@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:http/http.dart' as http;
 
@@ -169,6 +170,16 @@ Future<void> marcarContrasenaCambiada({SupabaseAuthUser? user}) async {
     'contrasenaTemporalVisible': '****',
     'actualizado': DateTime.now().toIso8601String(),
   }, onConflict: 'id');
+}
+
+/// Contrasena de primer ingreso: aleatoria, sin caracteres que se confundan.
+String generarContrasenaTemporal([Random? azar]) {
+  const caracteres = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  final random = azar ?? Random.secure();
+  return List.generate(
+    12,
+    (_) => caracteres[random.nextInt(caracteres.length)],
+  ).join();
 }
 
 bool puedeAdministrar(RolUsuario rol) => rol == RolUsuario.admin;

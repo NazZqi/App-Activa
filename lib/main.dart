@@ -1830,14 +1830,6 @@ class _PantallaConductoresState extends State<PantallaConductores> {
     return false;
   }
 
-  String _generarContrasenaTemporal(String nombre) {
-    final nombreClave = nombre.trim().toLowerCase().replaceAll(
-      RegExp(r'\s+'),
-      '',
-    );
-    return '${nombreClave}123';
-  }
-
   Future<void> _crearCuentaRepartidor({
     required String nombre,
     required String correo,
@@ -1911,7 +1903,7 @@ class _PantallaConductoresState extends State<PantallaConductores> {
     final rut = _rutController.text.trim();
     final correo = _normalizarCorreo(_correoController.text);
     final telefono = TelefonoFormatter.normalizar(_telefonoController.text);
-    final contrasenaTemporal = _generarContrasenaTemporal(nombre);
+    final contrasenaTemporal = generarContrasenaTemporal();
 
     if (_rutYaRegistrado(rut)) {
       setState(() {
