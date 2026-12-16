@@ -315,6 +315,13 @@ class _PantallaRutaState extends State<PantallaRuta> {
     }
   }
 
+  /// Sin ruta nueva no quedan cifras "Calculando..." en pantalla.
+  void _limpiarTotales() {
+    _distanciaTotal = 'Sin ruta';
+    _tiempoTotal = 'Sin ruta';
+    _estimacionValor = 'Sin ruta';
+  }
+
   Future<void> _generarRuta() async {
     final origen = _origenController.text.trim();
     final paradas = List<_ParadaRuta>.generate(_paradaControllers.length, (
@@ -373,6 +380,7 @@ class _PantallaRutaState extends State<PantallaRuta> {
         setState(() {
           _estado = 'La respuesta no incluye puntos para dibujar la ruta.';
           _cargando = false;
+          _limpiarTotales();
         });
         return;
       }
@@ -409,6 +417,7 @@ class _PantallaRutaState extends State<PantallaRuta> {
         setState(() {
           _estado = 'Los datos de la ruta estan incompletos.';
           _cargando = false;
+          _limpiarTotales();
         });
         return;
       }
@@ -493,6 +502,7 @@ class _PantallaRutaState extends State<PantallaRuta> {
         _estado =
             'No se pudo generar la ruta. Intenta con menos paradas o verifica tu conexion.';
         _cargando = false;
+        _limpiarTotales();
       });
     } catch (e) {
       cronometro.stop();
@@ -501,6 +511,7 @@ class _PantallaRutaState extends State<PantallaRuta> {
         _estado =
             'No se pudo consultar la ruta. Verifica tu conexion e intenta nuevamente.';
         _cargando = false;
+        _limpiarTotales();
       });
     }
   }

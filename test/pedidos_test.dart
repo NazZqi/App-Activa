@@ -323,6 +323,28 @@ void main() {
     expect(find.text('Mis pedidos'), findsOneWidget);
   });
 
+  testWidgets('si Google falla no queda "Calculando..."', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PantallaRuta(
+          obtenerRutas:
+              ({required origen, required destino, paradas = const []}) async =>
+                  throw 'REQUEST_DENIED',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Optimizar ruta'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Calculando...'), findsNothing);
+  });
+
   test('lee la lista pegada desde Excel y avisa las filas incompletas', () {
     final lectura = leerClientes(
       'Nombre\tDirección\tComuna\tTeléfono\r\n'
