@@ -174,7 +174,7 @@ List<Pedido> ordenarRuta(Iterable<Pedido> pedidos) {
   });
 }
 
-/// Texto de la parada que se envia a Google para este pedido.
+/// Texto de la parada con que se busca este pedido en el mapa.
 String direccionParada(Pedido pedido) =>
     '${pedido.direccion}, ${pedido.zona}, Chile';
 

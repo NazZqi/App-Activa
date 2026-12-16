@@ -37,4 +37,4 @@ Esta variable se usa solo en la funcion serverless `api/create-user.js`. No debe
 
 Antes de desplegar, ejecutar `supabase_schema.sql` en el SQL Editor de Supabase para crear tablas, seed del admin y politicas RLS.
 
-Tambien se debe restringir la API key de Google Maps en Google Cloud para aceptar el dominio de Vercel que se vaya a usar.
+Los mapas y rutas usan OpenStreetMap (Nominatim y OSRM publicos), sin clave. Esos servidores son para uso moderado; para trabajo diario conviene un servicio propio (ver `lib/directions_service.dart`).

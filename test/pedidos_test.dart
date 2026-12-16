@@ -1,10 +1,15 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:ruteando_app/directions_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ruteando_app/models/cliente.dart';
 import 'package:ruteando_app/models/pedido.dart';
 import 'package:ruteando_app/pantalla_ruta.dart';
+import 'package:ruteando_app/widgets/mapa_rutas.dart';
 import 'package:ruteando_app/pantalla_vendedor.dart';
 import 'package:ruteando_app/services/pedidos_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -21,6 +26,38 @@ Pedido _pedido(String id, int orden) => Pedido(
   bidonesSolicitados: 2,
   orden: orden,
   fechaCreacion: DateTime(2026, 1, 1),
+);
+
+/// Nominatim y OSRM simulados. [matriz]: origen y paradas, en ese orden.
+RutasOsm _rutasFalsas(List<List<num>> matriz) => RutasOsm(
+  pausaBusqueda: Duration.zero,
+  cliente: MockClient((peticion) async {
+    final Object cuerpo;
+    if (peticion.url.path == '/search') {
+      cuerpo = [
+        {'lat': '-33.0', 'lon': '-71.0'},
+      ];
+    } else if (peticion.url.path.startsWith('/table')) {
+      cuerpo = {'code': 'Ok', 'distances': matriz, 'durations': matriz};
+    } else {
+      cuerpo = {
+        'code': 'Ok',
+        'routes': [
+          {
+            'distance': 1000,
+            'duration': 600,
+            'geometry': {
+              'coordinates': [
+                [-71.0, -33.0],
+                [-71.1, -33.1],
+              ],
+            },
+          },
+        ],
+      };
+    }
+    return http.Response(jsonEncode(cuerpo), 200);
+  }),
 );
 
 Future<void> _abrir(WidgetTester tester, PedidosRepository repositorio) async {
@@ -181,22 +218,25 @@ void main() {
     expect(await repositorio.listarClientes(), hasLength(1));
   });
 
-  test('volver a guardar un cliente sin notas no borra las que tenia', () async {
-    const base = Cliente(
-      nombre: 'Ana',
-      direccion: 'Calle 1',
-      zona: 'Viña',
-      telefono: '+56911111111',
-      notas: 'Timbre malo',
-    );
-    final repositorio = MemoriaPedidosRepository(const [], const [base]);
+  test(
+    'volver a guardar un cliente sin notas no borra las que tenia',
+    () async {
+      const base = Cliente(
+        nombre: 'Ana',
+        direccion: 'Calle 1',
+        zona: 'Viña',
+        telefono: '+56911111111',
+        notas: 'Timbre malo',
+      );
+      final repositorio = MemoriaPedidosRepository(const [], const [base]);
 
-    await repositorio.guardarClientes([base.conNotas('')], actualizar: true);
+      await repositorio.guardarClientes([base.conNotas('')], actualizar: true);
 
-    final guardado = (await repositorio.listarClientes()).single;
-    expect(guardado.notas, 'Timbre malo');
-    expect(Cliente.desdePedido(_pedido('a', 0)).notas, isEmpty);
-  });
+      final guardado = (await repositorio.listarClientes()).single;
+      expect(guardado.notas, 'Timbre malo');
+      expect(Cliente.desdePedido(_pedido('a', 0)).notas, isEmpty);
+    },
+  );
 
   test('reconoce los titulos aunque se llamen distinto', () {
     final lectura = leerClientes(
@@ -214,7 +254,7 @@ void main() {
       _pedido('c', 2).copyWith(prioridad: true),
       _pedido('d', 3),
     ];
-    // Google devolvio b, c, a; d no entro en la ruta.
+    // La ruta quedo b, c, a; d no entro.
     final ordenada = aplicarOrdenRuta(ruta, ['b', 'c', 'a']);
 
     expect(ordenada.map((p) => p.id), ['c', 'b', 'a', 'd']);
@@ -272,19 +312,12 @@ void main() {
           cargarVendedores: () async => [
             {'correo': _email, 'nombre': 'Ana'},
           ],
-          // Solo responde la variante que deja la primera parada al final.
-          obtenerRutas:
-              ({required origen, required destino, paradas = const []}) async {
-                final primera = direccionParada(_pedido('a', 0));
-                if (destino != primera) return [];
-                return [
-                  const RutaGoogle(
-                    distanciaMetros: 1000,
-                    duracionSegundos: 600,
-                    puntos: [LatLng(-33, -71), LatLng(-33.1, -71.1)],
-                  ),
-                ];
-              },
+          // La matriz hace mas barato visitar primero la segunda parada.
+          rutas: _rutasFalsas([
+            [0, 9, 1],
+            [9, 0, 1],
+            [1, 1, 0],
+          ]),
         ),
       ),
     );
@@ -323,7 +356,7 @@ void main() {
     expect(find.text('Mis pedidos'), findsOneWidget);
   });
 
-  testWidgets('si Google falla no queda "Calculando..."', (tester) async {
+  testWidgets('si el servicio falla no queda "Calculando..."', (tester) async {
     SharedPreferences.setMockInitialValues({});
     tester.view.physicalSize = const Size(1200, 1000);
     tester.view.devicePixelRatio = 1;
@@ -332,9 +365,10 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: PantallaRuta(
-          obtenerRutas:
-              ({required origen, required destino, paradas = const []}) async =>
-                  throw 'REQUEST_DENIED',
+          rutas: RutasOsm(
+            cliente: MockClient((_) async => http.Response('', 503)),
+            pausaBusqueda: Duration.zero,
+          ),
         ),
       ),
     );
@@ -343,6 +377,29 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Calculando...'), findsNothing);
+  });
+
+  test('ordena las paradas por el menor recorrido', () {
+    // Puntos en linea: origen en 0 y paradas en 3, 1 y 2.
+    List<List<double>> matriz(List<double> x) => [
+      for (final a in x) [for (final b in x) (a - b).abs()],
+    ];
+    expect(ordenarParadas(matriz([0, 3, 1, 2])), [2, 3, 1]);
+
+    // Con mas de 12 paradas usa la aproximacion. El vecino cercano dejaria
+    // para el final la unica parada al otro lado; la mejora la pone primero.
+    final x = <double>[0, for (var i = 1; i <= 12; i++) i.toDouble(), -1.5];
+    expect(ordenarParadas(matriz(x)), [13, for (var i = 1; i <= 12; i++) i]);
+  });
+
+  testWidgets('un trazado de un solo punto no rompe el mapa', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: MapaRutas(puntos: [LatLng(-33, -71), LatLng(-33, -71)]),
+      ),
+    );
+
+    expect(tester.takeException(), isNull);
   });
 
   test('lee la lista pegada desde Excel y avisa las filas incompletas', () {

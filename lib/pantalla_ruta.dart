@@ -2,26 +2,21 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:latlong2/latlong.dart';
 
-import 'directions_service.dart'
-    if (dart.library.js) 'directions_service_web.dart';
+import 'directions_service.dart';
 import 'location_service.dart' if (dart.library.js) 'location_service_web.dart';
 import 'menu_drawer.dart';
 import 'models/pedido.dart';
 import 'services/pedidos_service.dart';
 import 'persistencia_rutas.dart';
 import 'widgets/campana_notificaciones_admin.dart';
+import 'widgets/mapa_rutas.dart';
 import 'widgets/menu_perfil_appbar.dart';
 import 'web_focus_helper.dart'
     if (dart.library.html) 'web_focus_helper_web.dart';
 
 typedef _ParadaRuta = ({int id, String texto});
-typedef _RutaCandidata = ({
-  RutaGoogle ruta,
-  _ParadaRuta destino,
-  List<_ParadaRuta> paradasIntermedias,
-});
 
 class PantallaRuta extends StatefulWidget {
   final String? criterio;
@@ -29,18 +24,13 @@ class PantallaRuta extends StatefulWidget {
   /// Se reemplazan en las pruebas.
   final PedidosRepository? pedidos;
   final Future<List<Map<String, String>>> Function()? cargarVendedores;
-  final Future<List<RutaGoogle>> Function({
-    required String origen,
-    required String destino,
-    List<String> paradas,
-  })?
-  obtenerRutas;
+  final RutasOsm? rutas;
   const PantallaRuta({
     super.key,
     this.criterio,
     this.pedidos,
     this.cargarVendedores,
-    this.obtenerRutas,
+    this.rutas,
   });
 
   @override
@@ -69,7 +59,6 @@ class _PantallaRutaState extends State<PantallaRuta> {
   final List<int> _paradaIds = [0];
   int _nextParadaId = 1;
 
-  GoogleMapController? _mapController;
   late final PedidosRepository _pedidos =
       widget.pedidos ?? SupabasePedidosRepository();
 
@@ -92,7 +81,6 @@ class _PantallaRutaState extends State<PantallaRuta> {
       if (_paradaControllers[i].text.trim().isNotEmpty)
         '${_paradaIds[i]}:${_paradaControllers[i].text.trim()}',
   ].join('|');
-  bool _mapGesturesEnabled = true;
 
   String _distanciaTotal = 'Sin ruta';
   String _tiempoTotal = 'Sin ruta';
@@ -104,8 +92,8 @@ class _PantallaRutaState extends State<PantallaRuta> {
   bool _obteniendoUbicacion = false;
   late String _criterioSeleccionado;
 
-  Set<Polyline> _polylines = {};
-  Set<Marker> _markers = {};
+  List<LatLng> _puntosRuta = const [];
+  List<MarcadorMapa> _marcadores = const [];
 
   @override
   void initState() {
@@ -175,7 +163,7 @@ class _PantallaRutaState extends State<PantallaRuta> {
     try {
       final ubicacion = await obtenerUbicacionActual();
       setState(() {
-        _origenController.text = ubicacion.comoOrigenGoogle;
+        _origenController.text = ubicacion.comoOrigen;
         _estado = 'Ubicacion actual cargada como origen.';
         _obteniendoUbicacion = false;
       });
@@ -249,7 +237,7 @@ class _PantallaRutaState extends State<PantallaRuta> {
       return;
     }
 
-    // Google admite 25 paradas: entran primero los prioritarios.
+    // La ruta admite 25 paradas: entran primero los prioritarios.
     final elegidos = [
       ...ruta.where((p) => p.prioridad),
       ...ruta.where((p) => !p.prioridad),
@@ -273,8 +261,8 @@ class _PantallaRutaState extends State<PantallaRuta> {
       }
       _vendedorPedidos = vendedor;
       // La ruta dibujada ya no corresponde a estas paradas.
-      _polylines = {};
-      _markers = {};
+      _puntosRuta = const [];
+      _marcadores = const [];
       _ultimoOrigen = null;
       _ultimasParadasOrdenadas = [];
       _pedidosOrdenados = [];
@@ -322,7 +310,14 @@ class _PantallaRutaState extends State<PantallaRuta> {
     _estimacionValor = 'Sin ruta';
   }
 
+  CriterioRuta get _criterio => _optimizaDistancia
+      ? CriterioRuta.distancia
+      : _optimizaCombustible
+      ? CriterioRuta.combustible
+      : CriterioRuta.tiempo;
+
   Future<void> _generarRuta() async {
+    if (_cargando) return;
     final origen = _origenController.text.trim();
     final paradas = List<_ParadaRuta>.generate(_paradaControllers.length, (
       index,
@@ -345,13 +340,12 @@ class _PantallaRutaState extends State<PantallaRuta> {
       return;
     }
 
-    final cronometro = Stopwatch()..start();
     final entrada = _entradaActual;
 
     setState(() {
       _cargando = true;
       _mostrarExito = false;
-      _estado = 'Consultando Google Directions...';
+      _estado = 'Buscando direcciones...';
       _distanciaTotal = 'Calculando...';
       _tiempoTotal = 'Calculando...';
       _estimacionTitulo = 'Estimacion:';
@@ -359,128 +353,56 @@ class _PantallaRutaState extends State<PantallaRuta> {
     });
 
     try {
-      final rutasCandidatas = await _obtenerRutasCandidatas(origen, paradas)
-          .timeout(
-            const Duration(seconds: 5),
-            onTimeout: () {
-              throw TimeoutException('No se pudo completar la ruta.');
-            },
-          );
-
-      if (!mounted) return;
-
-      setState(() {
-        _estado = 'Optimizando paradas...';
-      });
-
-      final rutas = rutasCandidatas.map((candidata) => candidata.ruta).toList();
-
-      if (rutas.isEmpty) {
-        cronometro.stop();
-        setState(() {
-          _estado = 'La respuesta no incluye puntos para dibujar la ruta.';
-          _cargando = false;
-          _limpiarTotales();
-        });
-        return;
-      }
-
-      final rutaSeleccionada = _seleccionarRuta(rutas);
-      final rutaCandidata = rutasCandidatas.firstWhere(
-        (candidata) => candidata.ruta == rutaSeleccionada,
+      final ruta = await (widget.rutas ?? rutasOsm).calcular(
+        origen: origen,
+        paradas: [for (final parada in paradas) parada.texto],
+        criterio: _criterio,
+        alBuscar: (actual, total) {
+          if (!mounted) return;
+          setState(() {
+            _estado = 'Buscando direcciones ($actual de $total)...';
+          });
+        },
       );
-      final estimacion = _calcularEstimacion(rutaSeleccionada, rutas);
-
-      final enOrden = <_ParadaRuta>[];
-      final orden = rutaSeleccionada.ordenParadas;
-      if (orden.isEmpty) {
-        enOrden.addAll(rutaCandidata.paradasIntermedias);
-      } else {
-        for (final idx in orden) {
-          if (idx < rutaCandidata.paradasIntermedias.length) {
-            enOrden.add(rutaCandidata.paradasIntermedias[idx]);
-          }
-        }
-      }
-      enOrden.add(rutaCandidata.destino);
 
       if (!mounted) return;
 
-      setState(() {
-        _estado = 'Dibujando ruta en el mapa...';
-      });
+      final enOrden = [for (final i in ruta.orden) paradas[i]];
+      final estimacion = _calcularEstimacion(ruta);
 
-      // Validar que los datos de la ruta son correctos antes de asignarlos.
-      final puntosValidos = rutaSeleccionada.puntos.isNotEmpty;
-      if (!puntosValidos) {
-        cronometro.stop();
-        setState(() {
-          _estado = 'Los datos de la ruta estan incompletos.';
-          _cargando = false;
-          _limpiarTotales();
-        });
-        return;
-      }
-
-      cronometro.stop();
       setState(() {
         _ultimoOrigen = origen;
         _ultimasParadasOrdenadas = [for (final p in enOrden) p.texto];
-        _pedidosOrdenados = [
-          for (final p in enOrden) ?_pedidoDeParada[p.id],
-        ];
+        _pedidosOrdenados = [for (final p in enOrden) ?_pedidoDeParada[p.id]];
         _entradaGenerada = entrada;
         _ultimaDistancia =
-            '${(rutaSeleccionada.distanciaMetros / 1000).toStringAsFixed(1)} km';
-        _ultimoTiempo =
-            '${(rutaSeleccionada.duracionSegundos / 60).round()} min';
+            '${(ruta.distanciaMetros / 1000).toStringAsFixed(1)} km';
+        _ultimoTiempo = '${(ruta.duracionSegundos / 60).round()} min';
 
-        _distanciaTotal =
-            '${(rutaSeleccionada.distanciaMetros / 1000).toStringAsFixed(1)} km';
-        _tiempoTotal =
-            '${(rutaSeleccionada.duracionSegundos / 60).round()} min';
+        _distanciaTotal = _ultimaDistancia!;
+        _tiempoTotal = _ultimoTiempo!;
         _estimacionTitulo = estimacion['titulo']!;
         _estimacionValor = estimacion['valor']!;
-        _estado = rutaCandidata.paradasIntermedias.isEmpty
+        _estado = paradas.length == 1
             ? 'Ruta generada con 1 parada.'
             : 'Ruta generada con ${paradas.length} paradas.';
         _cargando = false;
         _mostrarExito = true;
-        _polylines = {
-          Polyline(
-            polylineId: PolylineId(
-              'ruta_${DateTime.now().millisecondsSinceEpoch}',
-            ),
-            points: rutaSeleccionada.puntos,
-            color: _colorRuta(),
-            width: 6,
+        _puntosRuta = ruta.puntos;
+        _marcadores = [
+          MarcadorMapa(
+            punto: ruta.puntos.first,
+            color: Colors.green,
+            titulo: 'Origen: $origen',
           ),
-        };
-        _markers = {
-          Marker(
-            markerId: const MarkerId('origen'),
-            position: rutaSeleccionada.puntos.first,
-            infoWindow: InfoWindow(title: 'Origen', snippet: origen),
-            icon: BitmapDescriptor.defaultMarkerWithHue(
-              BitmapDescriptor.hueGreen,
+          for (var i = 0; i < enOrden.length; i++)
+            MarcadorMapa(
+              punto: ruta.puntosParadas[i],
+              color: i == enOrden.length - 1 ? Colors.red : Colors.blue,
+              numero: i + 1,
+              titulo: enOrden[i].texto,
             ),
-          ),
-          Marker(
-            markerId: MarkerId('parada_${rutaCandidata.destino.id}'),
-            position: rutaSeleccionada.puntos.last,
-            infoWindow: InfoWindow(
-              title: 'Parada final',
-              snippet: rutaCandidata.destino.texto,
-            ),
-            icon: BitmapDescriptor.defaultMarkerWithHue(
-              BitmapDescriptor.hueRed,
-            ),
-          ),
-          ..._crearMarkersParadas(
-            rutaSeleccionada,
-            rutaCandidata.paradasIntermedias,
-          ),
-        };
+        ];
       });
 
       // Ocultar el indicador de exito despues de 3 segundos.
@@ -491,116 +413,17 @@ class _PantallaRutaState extends State<PantallaRuta> {
           });
         }
       });
-
-      if (mounted) {
-        await _ajustarCamara(rutaSeleccionada.puntos);
-      }
-    } on TimeoutException {
-      cronometro.stop();
-      if (!mounted) return;
-      setState(() {
-        _estado =
-            'No se pudo generar la ruta. Intenta con menos paradas o verifica tu conexion.';
-        _cargando = false;
-        _limpiarTotales();
-      });
     } catch (e) {
-      cronometro.stop();
       if (!mounted) return;
+      debugPrint('No se pudo generar la ruta: $e');
       setState(() {
-        _estado =
-            'No se pudo consultar la ruta. Verifica tu conexion e intenta nuevamente.';
+        _estado = e is ErrorRuta
+            ? e.mensaje
+            : 'No se pudo consultar la ruta. Verifica tu conexion e intenta nuevamente.';
         _cargando = false;
         _limpiarTotales();
       });
     }
-  }
-
-  Future<List<_RutaCandidata>> _obtenerRutasCandidatas(
-    String origen,
-    List<_ParadaRuta> paradas,
-  ) async {
-    if (paradas.length == 1) {
-      final rutas = await (widget.obtenerRutas ?? obtenerRutasGoogle)(
-        origen: origen,
-        destino: paradas.first.texto,
-      );
-      return rutas
-          .map(
-            (ruta) => (
-              ruta: ruta,
-              destino: paradas.first,
-              paradasIntermedias: <_ParadaRuta>[],
-            ),
-          )
-          .toList();
-    }
-
-    // Ejecutar todas las consultas en paralelo para mejor rendimiento.
-    final futures = <Future<List<_RutaCandidata>>>[];
-    for (var index = 0; index < paradas.length; index++) {
-      final destino = paradas[index];
-      final paradasIntermedias = [
-        ...paradas.take(index),
-        ...paradas.skip(index + 1),
-      ];
-      futures.add(
-        (widget.obtenerRutas ?? obtenerRutasGoogle)(
-          origen: origen,
-          destino: destino.texto,
-          paradas: paradasIntermedias.map((parada) => parada.texto).toList(),
-        ).then(
-          (rutas) => rutas
-              .map(
-                (ruta) => (
-                  ruta: ruta,
-                  destino: destino,
-                  paradasIntermedias: paradasIntermedias,
-                ),
-              )
-              .toList(),
-        ),
-      );
-    }
-
-    final resultados = await Future.wait(futures);
-    return resultados.expand((lista) => lista).toList();
-  }
-
-  Set<Marker> _crearMarkersParadas(
-    RutaGoogle rutaSeleccionada,
-    List<_ParadaRuta> paradasIntermedias,
-  ) {
-    final orden = rutaSeleccionada.ordenParadas.isEmpty
-        ? List<int>.generate(paradasIntermedias.length, (index) => index)
-        : rutaSeleccionada.ordenParadas;
-    final markers = <Marker>{};
-
-    for (
-      var index = 0;
-      index < rutaSeleccionada.puntosParadas.length && index < orden.length;
-      index++
-    ) {
-      final paradaOriginal = orden[index];
-      final parada = paradaOriginal < paradasIntermedias.length
-          ? paradasIntermedias[paradaOriginal]
-          : null;
-      markers.add(
-        Marker(
-          markerId: MarkerId('parada_${parada?.id ?? 'intermedia_$index'}'),
-          position: rutaSeleccionada.puntosParadas[index],
-          infoWindow: InfoWindow(
-            title: 'Parada ${index + 1}',
-            snippet: parada?.texto ?? 'Parada ${index + 1}',
-          ),
-          icon: BitmapDescriptor.defaultMarkerWithHue(
-            BitmapDescriptor.hueAzure,
-          ),
-        ),
-      );
-    }
-
-    return markers;
   }
 
   void _agregarParada() {
@@ -626,15 +449,14 @@ class _PantallaRutaState extends State<PantallaRuta> {
       return;
     }
 
-    final teniaRutaCalculada = _polylines.isNotEmpty;
-    final paradaId = _paradaIds.removeAt(index);
+    final teniaRutaCalculada = _puntosRuta.isNotEmpty;
+    _paradaIds.removeAt(index);
     final controller = _paradaControllers.removeAt(index);
     controller.removeListener(_onCampoRutaCambiado);
     controller.dispose();
     setState(() {
-      _markers = _markers
-          .where((marker) => marker.markerId.value != 'parada_$paradaId')
-          .toSet();
+      _puntosRuta = const [];
+      _marcadores = const [];
       _estado = teniaRutaCalculada
           ? 'Parada eliminada. Recalculando ruta...'
           : 'Parada eliminada del mapa.';
@@ -661,62 +483,14 @@ class _PantallaRutaState extends State<PantallaRuta> {
       );
   }
 
-  RutaGoogle _seleccionarRuta(List<RutaGoogle> rutas) {
-    if (_optimizaDistancia) {
-      return rutas.reduce(
-        (actual, siguiente) =>
-            siguiente.distanciaMetros < actual.distanciaMetros
-            ? siguiente
-            : actual,
-      );
-    }
-
-    if (_optimizaCombustible) {
-      return rutas.reduce(
-        (actual, siguiente) =>
-            siguiente.consumoEstimado < actual.consumoEstimado
-            ? siguiente
-            : actual,
-      );
-    }
-
-    return rutas.reduce(
-      (actual, siguiente) =>
-          siguiente.duracionSegundos < actual.duracionSegundos
-          ? siguiente
-          : actual,
-    );
-  }
-
-  Map<String, String> _calcularEstimacion(
-    RutaGoogle rutaSeleccionada,
-    List<RutaGoogle> rutas,
-  ) {
-    final peorRuta = rutas.reduce((actual, siguiente) {
-      if (_optimizaDistancia) {
-        return siguiente.distanciaMetros > actual.distanciaMetros
-            ? siguiente
-            : actual;
-      }
-
-      if (_optimizaCombustible) {
-        return siguiente.consumoEstimado > actual.consumoEstimado
-            ? siguiente
-            : actual;
-      }
-
-      return siguiente.duracionSegundos > actual.duracionSegundos
-          ? siguiente
-          : actual;
-    });
+  Map<String, String> _calcularEstimacion(RutaCalculada ruta) {
+    // Ahorro frente a visitar las paradas en el orden en que se ingresaron.
+    final metrosAntes = ruta.distanciaOriginalMetros ?? ruta.distanciaMetros;
+    final segundosAntes =
+        ruta.duracionOriginalSegundos ?? ruta.duracionSegundos;
 
     if (_optimizaDistancia) {
-      final ahorroKm =
-          math.max(
-            0,
-            peorRuta.distanciaMetros - rutaSeleccionada.distanciaMetros,
-          ) /
-          1000;
+      final ahorroKm = math.max(0, metrosAntes - ruta.distanciaMetros) / 1000;
       return {
         'titulo': 'Ahorro estimado de distancia:',
         'valor': '${ahorroKm.toStringAsFixed(1)} km',
@@ -726,7 +500,8 @@ class _PantallaRutaState extends State<PantallaRuta> {
     if (_optimizaCombustible) {
       final ahorroLitros = math.max(
         0,
-        peorRuta.consumoEstimado - rutaSeleccionada.consumoEstimado,
+        consumoEstimado(metrosAntes, segundosAntes) -
+            consumoEstimado(ruta.distanciaMetros, ruta.duracionSegundos),
       );
       return {
         'titulo': 'Ahorro estimado de combustible:',
@@ -734,53 +509,9 @@ class _PantallaRutaState extends State<PantallaRuta> {
       };
     }
 
-    final ahorroMin =
-        (math.max(
-                  0,
-                  peorRuta.duracionSegundos - rutaSeleccionada.duracionSegundos,
-                ) /
-                60)
-            .round();
+    final ahorroMin = (math.max(0, segundosAntes - ruta.duracionSegundos) / 60)
+        .round();
     return {'titulo': 'Ahorro estimado de tiempo:', 'valor': '$ahorroMin min'};
-  }
-
-  Future<void> _ajustarCamara(List<LatLng> puntos) async {
-    final controller = _mapController;
-    if (controller == null || puntos.isEmpty) {
-      return;
-    }
-
-    double minLat = puntos.first.latitude;
-    double maxLat = puntos.first.latitude;
-    double minLng = puntos.first.longitude;
-    double maxLng = puntos.first.longitude;
-
-    for (final punto in puntos) {
-      minLat = math.min(minLat, punto.latitude);
-      maxLat = math.max(maxLat, punto.latitude);
-      minLng = math.min(minLng, punto.longitude);
-      maxLng = math.max(maxLng, punto.longitude);
-    }
-
-    await controller.animateCamera(
-      CameraUpdate.newLatLngBounds(
-        LatLngBounds(
-          southwest: LatLng(minLat, minLng),
-          northeast: LatLng(maxLat, maxLng),
-        ),
-        72,
-      ),
-    );
-  }
-
-  void _setMapGesturesEnabled(bool enabled) {
-    if (_mapGesturesEnabled == enabled || !mounted) {
-      return;
-    }
-
-    setState(() {
-      _mapGesturesEnabled = enabled;
-    });
   }
 
   @override
@@ -800,18 +531,10 @@ class _PantallaRutaState extends State<PantallaRuta> {
       drawer: const AppMenuDrawer(currentRoute: '/rutas'),
       body: Stack(
         children: [
-          GoogleMap(
-            onMapCreated: (controller) => _mapController = controller,
-            initialCameraPosition: const CameraPosition(
-              target: LatLng(-33.0458, -71.6197),
-              zoom: 13,
-            ),
-            markers: _markers,
-            polylines: _polylines,
-            scrollGesturesEnabled: _mapGesturesEnabled,
-            zoomGesturesEnabled: _mapGesturesEnabled,
-            rotateGesturesEnabled: _mapGesturesEnabled,
-            tiltGesturesEnabled: _mapGesturesEnabled,
+          MapaRutas(
+            puntos: _puntosRuta,
+            marcadores: _marcadores,
+            colorRuta: _colorRuta(),
           ),
           // Overlay de carga sobre el mapa.
           if (_cargando)
@@ -897,206 +620,186 @@ class _PantallaRutaState extends State<PantallaRuta> {
           Positioned(
             top: 16,
             left: 12,
-            child: MouseRegion(
-              onEnter: (_) => _setMapGesturesEnabled(false),
-              onExit: (_) => _setMapGesturesEnabled(true),
-              child: Listener(
-                behavior: HitTestBehavior.opaque,
-                onPointerDown: (_) => _setMapGesturesEnabled(false),
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: 320,
-                      maxHeight: MediaQuery.sizeOf(context).height * 0.58,
-                    ),
-                    child: Card(
-                      elevation: 8,
-                      child: Padding(
-                        padding: const EdgeInsets.all(10),
-                        child: SingleChildScrollView(
-                          primary: false,
-                          physics: const ClampingScrollPhysics(),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              TextField(
-                                controller: _origenController,
-                                textInputAction: TextInputAction.next,
-                                style: const TextStyle(fontSize: 13),
-                                decoration: InputDecoration(
-                                  isDense: true,
-                                  labelText: 'Origen',
-                                  prefixIcon: const Icon(
-                                    Icons.trip_origin,
-                                    size: 20,
-                                  ),
-                                  suffixIcon: IconButton(
-                                    tooltip: 'Usar ubicacion actual',
-                                    onPressed: _obteniendoUbicacion
-                                        ? null
-                                        : _usarUbicacionActual,
-                                    icon: _obteniendoUbicacion
-                                        ? const SizedBox(
-                                            width: 18,
-                                            height: 18,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: 320,
+                  maxHeight: MediaQuery.sizeOf(context).height * 0.58,
+                ),
+                child: Card(
+                  elevation: 8,
+                  child: Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: SingleChildScrollView(
+                      primary: false,
+                      physics: const ClampingScrollPhysics(),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          TextField(
+                            controller: _origenController,
+                            textInputAction: TextInputAction.next,
+                            style: const TextStyle(fontSize: 13),
+                            decoration: InputDecoration(
+                              isDense: true,
+                              labelText: 'Origen',
+                              prefixIcon: const Icon(
+                                Icons.trip_origin,
+                                size: 20,
+                              ),
+                              suffixIcon: IconButton(
+                                tooltip: 'Usar ubicacion actual',
+                                onPressed: _obteniendoUbicacion
+                                    ? null
+                                    : _usarUbicacionActual,
+                                icon: _obteniendoUbicacion
+                                    ? const SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Icon(Icons.my_location, size: 20),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton.icon(
+                              onPressed: _cargando || _cargandoPedidos
+                                  ? null
+                                  : _cargarPedidos,
+                              icon: const Icon(
+                                Icons.receipt_long_outlined,
+                                size: 18,
+                              ),
+                              label: const Text(
+                                'Cargar pedidos',
+                                style: TextStyle(fontSize: 13),
+                              ),
+                            ),
+                          ),
+                          // Si cambian las paradas hay que regenerar.
+                          if (_vendedorPedidos != null &&
+                              _pedidosOrdenados.isNotEmpty &&
+                              _entradaGenerada == _entradaActual) ...[
+                            const SizedBox(height: 8),
+                            SizedBox(
+                              width: double.infinity,
+                              child: FilledButton.icon(
+                                onPressed: _cargando ? null : _enviarOrden,
+                                icon: const Icon(Icons.send, size: 18),
+                                label: const Text(
+                                  'Enviar orden al vendedor',
+                                  style: TextStyle(fontSize: 13),
+                                ),
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 8),
+                          Theme(
+                            data: Theme.of(
+                              context,
+                            ).copyWith(dividerColor: Colors.transparent),
+                            child: ExpansionTile(
+                              tilePadding: EdgeInsets.zero,
+                              childrenPadding: EdgeInsets.zero,
+                              maintainState: true,
+                              initiallyExpanded: false,
+                              leading: const Icon(Icons.location_on, size: 20),
+                              title: Text(
+                                'Paradas (${_paradaControllers.length})',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              subtitle: const Text(
+                                'Toca para editar la lista',
+                                style: TextStyle(fontSize: 11),
+                              ),
+                              children: [
+                                const SizedBox(height: 8),
+                                ...List.generate(_paradaControllers.length, (
+                                  index,
+                                ) {
+                                  final esUltima =
+                                      index == _paradaControllers.length - 1;
+                                  return Padding(
+                                    padding: EdgeInsets.only(
+                                      bottom: esUltima ? 0 : 8,
+                                    ),
+                                    child: TextField(
+                                      controller: _paradaControllers[index],
+                                      textInputAction: esUltima
+                                          ? TextInputAction.done
+                                          : TextInputAction.next,
+                                      onSubmitted: esUltima
+                                          ? (_) => _generarRuta()
+                                          : null,
+                                      style: const TextStyle(fontSize: 13),
+                                      decoration: InputDecoration(
+                                        isDense: true,
+                                        labelText: 'Parada ${index + 1}',
+                                        contentPadding:
+                                            const EdgeInsets.symmetric(
+                                              horizontal: 12,
+                                              vertical: 12,
                                             ),
-                                          )
-                                        : const Icon(
-                                            Icons.my_location,
-                                            size: 20,
+                                        prefixIcon: const Icon(
+                                          Icons.place,
+                                          size: 20,
+                                        ),
+                                        suffixIcon: IconButton(
+                                          tooltip: 'Eliminar parada',
+                                          onPressed: _cargando
+                                              ? null
+                                              : () => _quitarParada(index),
+                                          icon: const Icon(
+                                            Icons.remove_circle_outline,
                                           ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              SizedBox(
-                                width: double.infinity,
-                                child: OutlinedButton.icon(
-                                  onPressed: _cargando || _cargandoPedidos
-                                      ? null
-                                      : _cargarPedidos,
-                                  icon: const Icon(
-                                    Icons.receipt_long_outlined,
-                                    size: 18,
-                                  ),
-                                  label: const Text(
-                                    'Cargar pedidos',
-                                    style: TextStyle(fontSize: 13),
-                                  ),
-                                ),
-                              ),
-                              // Si cambian las paradas hay que regenerar.
-                              if (_vendedorPedidos != null &&
-                                  _pedidosOrdenados.isNotEmpty &&
-                                  _entradaGenerada == _entradaActual) ...[
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }),
                                 const SizedBox(height: 8),
                                 SizedBox(
                                   width: double.infinity,
-                                  child: FilledButton.icon(
-                                    onPressed: _cargando ? null : _enviarOrden,
-                                    icon: const Icon(Icons.send, size: 18),
+                                  child: OutlinedButton.icon(
+                                    onPressed: _cargando
+                                        ? null
+                                        : _agregarParada,
+                                    icon: const Icon(
+                                      Icons.add_location_alt,
+                                      size: 18,
+                                    ),
                                     label: const Text(
-                                      'Enviar orden al vendedor',
+                                      'Agregar parada',
                                       style: TextStyle(fontSize: 13),
                                     ),
                                   ),
                                 ),
                               ],
-                              const SizedBox(height: 8),
-                              Theme(
-                                data: Theme.of(
-                                  context,
-                                ).copyWith(dividerColor: Colors.transparent),
-                                child: ExpansionTile(
-                                  tilePadding: EdgeInsets.zero,
-                                  childrenPadding: EdgeInsets.zero,
-                                  maintainState: true,
-                                  initiallyExpanded: false,
-                                  leading: const Icon(
-                                    Icons.location_on,
-                                    size: 20,
-                                  ),
-                                  title: Text(
-                                    'Paradas (${_paradaControllers.length})',
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  subtitle: const Text(
-                                    'Toca para editar la lista',
-                                    style: TextStyle(fontSize: 11),
-                                  ),
-                                  children: [
-                                    const SizedBox(height: 8),
-                                    ...List.generate(
-                                      _paradaControllers.length,
-                                      (index) {
-                                        final esUltima =
-                                            index ==
-                                            _paradaControllers.length - 1;
-                                        return Padding(
-                                          padding: EdgeInsets.only(
-                                            bottom: esUltima ? 0 : 8,
-                                          ),
-                                          child: TextField(
-                                            controller:
-                                                _paradaControllers[index],
-                                            textInputAction: esUltima
-                                                ? TextInputAction.done
-                                                : TextInputAction.next,
-                                            onSubmitted: esUltima
-                                                ? (_) => _generarRuta()
-                                                : null,
-                                            style: const TextStyle(
-                                              fontSize: 13,
-                                            ),
-                                            decoration: InputDecoration(
-                                              isDense: true,
-                                              labelText: 'Parada ${index + 1}',
-                                              contentPadding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 12,
-                                                    vertical: 12,
-                                                  ),
-                                              prefixIcon: const Icon(
-                                                Icons.place,
-                                                size: 20,
-                                              ),
-                                              suffixIcon: IconButton(
-                                                tooltip: 'Eliminar parada',
-                                                onPressed: _cargando
-                                                    ? null
-                                                    : () =>
-                                                          _quitarParada(index),
-                                                icon: const Icon(
-                                                  Icons.remove_circle_outline,
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        );
-                                      },
-                                    ),
-                                    const SizedBox(height: 8),
-                                    SizedBox(
-                                      width: double.infinity,
-                                      child: OutlinedButton.icon(
-                                        onPressed: _cargando
-                                            ? null
-                                            : _agregarParada,
-                                        icon: const Icon(
-                                          Icons.add_location_alt,
-                                          size: 18,
-                                        ),
-                                        label: const Text(
-                                          'Agregar parada',
-                                          style: TextStyle(fontSize: 13),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: Text(
-                                  _estado,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: Colors.grey[700],
-                                    fontSize: 11,
-                                  ),
-                                ),
-                              ),
-                            ],
+                            ),
                           ),
-                        ),
+                          const SizedBox(height: 8),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              _estado,
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Colors.grey[700],
+                                fontSize: 11,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -1185,7 +888,7 @@ class _PantallaRutaState extends State<PantallaRuta> {
                         SizedBox(
                           width: double.infinity,
                           child: OutlinedButton.icon(
-                            onPressed: (_cargando || _polylines.isEmpty)
+                            onPressed: (_cargando || _puntosRuta.isEmpty)
                                 ? null
                                 : () => _mostrarDialogoAsignacion(context),
                             icon: const Icon(Icons.assignment_ind, size: 18),
@@ -1197,7 +900,7 @@ class _PantallaRutaState extends State<PantallaRuta> {
                               minimumSize: const Size.fromHeight(36),
                               foregroundColor: Colors.blue[700],
                               side: BorderSide(
-                                color: _polylines.isEmpty
+                                color: _puntosRuta.isEmpty
                                     ? Colors.grey.shade300
                                     : Colors.blue.shade700,
                               ),
@@ -1238,7 +941,7 @@ class _PantallaRutaState extends State<PantallaRuta> {
   }
 
   Future<void> _mostrarDialogoAsignacion(BuildContext context) async {
-    if (_polylines.isEmpty ||
+    if (_puntosRuta.isEmpty ||
         _ultimoOrigen == null ||
         _ultimasParadasOrdenadas.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
