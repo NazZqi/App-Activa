@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'location_service.dart' if (dart.library.js) 'location_service_web.dart';
 import 'models/cliente.dart';
 import 'models/pedido.dart';
+import 'pantalla_mapa_vendedor.dart';
 import 'services/pedidos_service.dart';
 import 'widgets/completar_pedido.dart';
 import 'widgets/formulario_pedido.dart';
@@ -122,6 +123,18 @@ class _PantallaVendedorState extends State<PantallaVendedor> {
         _error = 'No se pudieron cargar los pedidos.';
       });
     }
+  }
+
+  void _verMapa() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PantallaMapaVendedor(
+          repositorio: widget.repositorio,
+          vendedorEmail: widget.vendedorEmail,
+          ubicar: widget.ubicar,
+        ),
+      ),
+    );
   }
 
   void _avisar(String mensaje) {
@@ -297,6 +310,18 @@ class _PantallaVendedorState extends State<PantallaVendedor> {
             ],
           ),
         ),
+        if (_ruta.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            child: FilledButton.icon(
+              onPressed: _verMapa,
+              icon: const Icon(Icons.map, size: 28),
+              label: const Text('Ver mi ruta en el mapa'),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+              ),
+            ),
+          ),
         if (_guardando) const LinearProgressIndicator(),
         Expanded(
           child: ReorderableListView.builder(

@@ -6,6 +6,7 @@ import 'menu_drawer.dart';
 import 'models/producto_inventario.dart';
 import 'persistencia_rutas.dart';
 import 'pantalla_ruta.dart';
+import 'pantalla_ubicaciones.dart';
 import 'pantalla_asignacion_ruta.dart';
 import 'roles.dart';
 import 'pantalla_monitoreo_entregas.dart';
@@ -405,6 +406,14 @@ class _RuteandoAppState extends State<RuteandoApp> {
             actions: _accionesAdmin(context),
           ),
         ),
+        '/ubicaciones': (context) => PantallaProtegidaAdmin(
+          pantalla: PantallaUbicaciones(
+            repositorio: SupabasePedidosRepository(),
+            cargarVendedores: cargarRepartidoresAsignables,
+            drawer: _buildMenuDrawer(context, currentRoute: '/ubicaciones'),
+            actions: _accionesAdmin(context),
+          ),
+        ),
         '/mis-pedidos': (context) => _pantallaVendedor(context),
         '/mi-ruta': (context) => const PantallaRutaAsignada(),
         '/estado-entregas': (context) => const PantallaEstadoEntregas(),
@@ -745,7 +754,8 @@ class _PantallaPrincipalState extends State<PantallaPrincipal> {
       ),
       drawer: Drawer(
         child: SafeArea(
-          child: Column(
+          child: ListView(
+            padding: EdgeInsets.zero,
             children: [
               DrawerHeader(
                 margin: EdgeInsets.zero,
@@ -797,6 +807,15 @@ class _PantallaPrincipalState extends State<PantallaPrincipal> {
                 onTap: () => _abrirRutas(context),
               ),
               ListTile(
+                leading: const Icon(Icons.location_searching),
+                title: const Text('¿Dónde está el repartidor?'),
+                onTap: () {
+                  liberarFocoPlataforma();
+                  Navigator.pop(context);
+                  Navigator.of(context).pushReplacementNamed('/ubicaciones');
+                },
+              ),
+              ListTile(
                 leading: const Icon(Icons.assignment_outlined),
                 title: const Text('Asignación de pedidos'),
                 onTap: () {
@@ -845,7 +864,6 @@ class _PantallaPrincipalState extends State<PantallaPrincipal> {
                 title: const Text('Empresas'),
                 onTap: () => _abrirRegistroEmpresa(context),
               ),
-              const Spacer(),
             ],
           ),
         ),
@@ -1043,105 +1061,114 @@ class _InicioSidebar extends StatelessWidget {
             final avatarRadius = compacto ? 28.0 : 34.0;
             final itemHeight = compacto ? 43.0 : 48.0;
 
-            return Column(
-              children: [
-                CircleAvatar(
-                  radius: avatarRadius,
-                  backgroundColor: const Color(0xFFDDE9F2),
-                  child: Icon(
-                    Icons.local_shipping,
-                    color: azulActiva,
-                    size: compacto ? 28 : 34,
-                  ),
-                ),
-                SizedBox(height: compacto ? 8 : 12),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Text(
-                    'Bienvenido,\n$nombre',
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: compacto ? 16 : 18,
-                      height: 1.22,
-                      fontWeight: FontWeight.w800,
+            return SingleChildScrollView(
+              child: Column(
+                children: [
+                  CircleAvatar(
+                    radius: avatarRadius,
+                    backgroundColor: const Color(0xFFDDE9F2),
+                    child: Icon(
+                      Icons.local_shipping,
+                      color: azulActiva,
+                      size: compacto ? 28 : 34,
                     ),
                   ),
-                ),
-                SizedBox(height: compacto ? 5 : 8),
-                Text(
-                  'Administrador',
-                  style: TextStyle(
-                    color: const Color(0xFF8EB4D0),
-                    fontSize: compacto ? 13 : 14,
-                    fontWeight: FontWeight.w700,
+                  SizedBox(height: compacto ? 8 : 12),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Text(
+                      'Bienvenido,\n$nombre',
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: compacto ? 16 : 18,
+                        height: 1.22,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
                   ),
-                ),
-                SizedBox(height: compacto ? 14 : 22),
-                const Divider(color: Color(0x35FFFFFF), height: 1),
-                SizedBox(height: compacto ? 8 : 12),
-                _InicioSidebarItem(
-                  icon: Icons.home_outlined,
-                  title: 'Inicio',
-                  selected: true,
-                  height: itemHeight,
-                  compacto: compacto,
-                  onTap: () => onAbrirRuta('/inicio'),
-                ),
-                _InicioSidebarItem(
-                  icon: Icons.receipt_long_outlined,
-                  title: 'Pedidos',
-                  height: itemHeight,
-                  compacto: compacto,
-                  onTap: () => onAbrirRuta('/pedidos'),
-                ),
-                _InicioSidebarItem(
-                  icon: Icons.alt_route,
-                  title: 'Rutas',
-                  height: itemHeight,
-                  compacto: compacto,
-                  onTap: () => onAbrirRuta('/rutas'),
-                ),
-                _InicioSidebarItem(
-                  icon: Icons.assignment_outlined,
-                  title: 'Asignacion de Ruta',
-                  height: itemHeight,
-                  compacto: compacto,
-                  onTap: () => onAbrirRuta('/asignacion-rutas'),
-                ),
-                _InicioSidebarItem(
-                  icon: Icons.monitor_heart_outlined,
-                  title: 'Monitoreo de Entregas',
-                  height: itemHeight,
-                  compacto: compacto,
-                  onTap: () => onAbrirRuta('/monitoreo-entregas'),
-                ),
-                _InicioSidebarItem(
-                  icon: Icons.people_alt_outlined,
-                  title: 'Repartidores',
-                  height: itemHeight,
-                  compacto: compacto,
-                  onTap: () => onAbrirRuta('/repartidores'),
-                ),
-                _InicioSidebarItem(
-                  icon: Icons.inventory_2_outlined,
-                  title: 'Inventario',
-                  height: itemHeight,
-                  compacto: compacto,
-                  onTap: () => onAbrirRuta('/inventario'),
-                ),
-                _InicioSidebarItem(
-                  icon: Icons.business_outlined,
-                  title: 'Empresas',
-                  height: itemHeight,
-                  compacto: compacto,
-                  onTap: () => onAbrirRuta('/empresa'),
-                ),
-                const Spacer(),
-                const Divider(color: Color(0x35FFFFFF), height: 1),
-              ],
+                  SizedBox(height: compacto ? 5 : 8),
+                  Text(
+                    'Administrador',
+                    style: TextStyle(
+                      color: const Color(0xFF8EB4D0),
+                      fontSize: compacto ? 13 : 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  SizedBox(height: compacto ? 14 : 22),
+                  const Divider(color: Color(0x35FFFFFF), height: 1),
+                  SizedBox(height: compacto ? 8 : 12),
+                  _InicioSidebarItem(
+                    icon: Icons.home_outlined,
+                    title: 'Inicio',
+                    selected: true,
+                    height: itemHeight,
+                    compacto: compacto,
+                    onTap: () => onAbrirRuta('/inicio'),
+                  ),
+                  _InicioSidebarItem(
+                    icon: Icons.receipt_long_outlined,
+                    title: 'Pedidos',
+                    height: itemHeight,
+                    compacto: compacto,
+                    onTap: () => onAbrirRuta('/pedidos'),
+                  ),
+                  _InicioSidebarItem(
+                    icon: Icons.alt_route,
+                    title: 'Rutas',
+                    height: itemHeight,
+                    compacto: compacto,
+                    onTap: () => onAbrirRuta('/rutas'),
+                  ),
+                  _InicioSidebarItem(
+                    icon: Icons.location_searching,
+                    title: 'Ubicar repartidor',
+                    height: itemHeight,
+                    compacto: compacto,
+                    onTap: () => onAbrirRuta('/ubicaciones'),
+                  ),
+                  _InicioSidebarItem(
+                    icon: Icons.assignment_outlined,
+                    title: 'Asignacion de Ruta',
+                    height: itemHeight,
+                    compacto: compacto,
+                    onTap: () => onAbrirRuta('/asignacion-rutas'),
+                  ),
+                  _InicioSidebarItem(
+                    icon: Icons.monitor_heart_outlined,
+                    title: 'Monitoreo de Entregas',
+                    height: itemHeight,
+                    compacto: compacto,
+                    onTap: () => onAbrirRuta('/monitoreo-entregas'),
+                  ),
+                  _InicioSidebarItem(
+                    icon: Icons.people_alt_outlined,
+                    title: 'Repartidores',
+                    height: itemHeight,
+                    compacto: compacto,
+                    onTap: () => onAbrirRuta('/repartidores'),
+                  ),
+                  _InicioSidebarItem(
+                    icon: Icons.inventory_2_outlined,
+                    title: 'Inventario',
+                    height: itemHeight,
+                    compacto: compacto,
+                    onTap: () => onAbrirRuta('/inventario'),
+                  ),
+                  _InicioSidebarItem(
+                    icon: Icons.business_outlined,
+                    title: 'Empresas',
+                    height: itemHeight,
+                    compacto: compacto,
+                    onTap: () => onAbrirRuta('/empresa'),
+                  ),
+                  const SizedBox(height: 8),
+                  const Divider(color: Color(0x35FFFFFF), height: 1),
+                ],
+              ),
             );
           },
         ),

@@ -25,7 +25,11 @@ class MapaRutas extends StatefulWidget {
     this.puntos = const [],
     this.marcadores = const [],
     this.colorRuta = Colors.blueAccent,
+    this.encuadrar,
   });
+
+  /// Puntos a dejar a la vista cuando no hay trazado.
+  final List<LatLng>? encuadrar;
 
   final List<LatLng> puntos;
   final List<MarcadorMapa> marcadores;
@@ -40,11 +44,13 @@ class _MapaRutasState extends State<MapaRutas> {
 
   final _controlador = MapController();
 
+  List<LatLng> _aLaVista(MapaRutas mapa) => mapa.encuadrar ?? mapa.puntos;
+
   // Si todos los puntos coinciden no hay nada que encuadrar.
-  CameraFit? get _encuadre => widget.puntos.toSet().length < 2
+  CameraFit? get _encuadre => _aLaVista(widget).toSet().length < 2
       ? null
       : CameraFit.coordinates(
-          coordinates: widget.puntos,
+          coordinates: _aLaVista(widget),
           padding: const EdgeInsets.all(60),
           maxZoom: 17,
         );
@@ -52,12 +58,17 @@ class _MapaRutasState extends State<MapaRutas> {
   @override
   void didUpdateWidget(MapaRutas anterior) {
     super.didUpdateWidget(anterior);
+    final puntos = _aLaVista(widget);
+    if (puntos.isEmpty || identical(_aLaVista(anterior), puntos)) return;
     final encuadre = _encuadre;
-    if (encuadre != null && !identical(anterior.puntos, widget.puntos)) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _controlador.fitCamera(encuadre);
-      });
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (encuadre != null) {
+        _controlador.fitCamera(encuadre);
+      } else if (widget.encuadrar != null) {
+        _controlador.move(puntos.first, 15);
+      }
+    });
   }
 
   @override
@@ -71,7 +82,7 @@ class _MapaRutasState extends State<MapaRutas> {
     return FlutterMap(
       mapController: _controlador,
       options: MapOptions(
-        initialCenter: _valparaiso,
+        initialCenter: widget.encuadrar?.firstOrNull ?? _valparaiso,
         initialZoom: 13,
         initialCameraFit: _encuadre,
       ),

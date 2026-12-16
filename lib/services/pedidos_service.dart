@@ -80,6 +80,7 @@ class SupabasePedidosRepository implements PedidosRepository {
       _tablaUbicaciones,
       filters: {'email': SupabaseConfig.eq(vendedorEmail.toLowerCase().trim())},
       limit: 1,
+      estricto: true,
     );
     if (filas.isEmpty) return null;
     return Ubicacion(

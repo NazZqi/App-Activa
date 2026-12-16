@@ -46,7 +46,8 @@ class AppMenuDrawer extends StatelessWidget {
             final rol = snapshot.data ?? RolUsuario.admin;
             final esAdmin = puedeAdministrar(rol);
 
-            return Column(
+            return ListView(
+              padding: EdgeInsets.zero,
               children: [
                 DrawerHeader(
                   margin: EdgeInsets.zero,
@@ -94,6 +95,12 @@ class AppMenuDrawer extends StatelessWidget {
                     title: 'Rutas',
                     selected: currentRoute == '/rutas',
                     onTap: () => _abrirRuta(context, '/rutas'),
+                  ),
+                  _DrawerRouteTile(
+                    icon: Icons.location_searching,
+                    title: '¿Dónde está el repartidor?',
+                    selected: currentRoute == '/ubicaciones',
+                    onTap: () => _abrirRuta(context, '/ubicaciones'),
                   ),
                   _DrawerRouteTile(
                     icon: Icons.assignment_outlined,
@@ -145,7 +152,6 @@ class AppMenuDrawer extends StatelessWidget {
                     onTap: () => _abrirRuta(context, '/estado-entregas'),
                   ),
                 ],
-                const Spacer(),
               ],
             );
           },

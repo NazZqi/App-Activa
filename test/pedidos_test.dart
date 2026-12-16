@@ -9,7 +9,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ruteando_app/models/cliente.dart';
 import 'package:ruteando_app/location_service.dart';
 import 'package:ruteando_app/models/pedido.dart';
+import 'package:ruteando_app/pantalla_mapa_vendedor.dart';
 import 'package:ruteando_app/pantalla_ruta.dart';
+import 'package:ruteando_app/pantalla_ubicaciones.dart';
 import 'package:ruteando_app/widgets/mapa_rutas.dart';
 import 'package:ruteando_app/pantalla_vendedor.dart';
 import 'package:ruteando_app/services/pedidos_service.dart';
@@ -498,6 +500,90 @@ void main() {
     expect(find.textContaining('Compartiendo tu ubicacion'), findsOneWidget);
     final guardada = await repositorio.ubicacion(_email);
     expect(guardada!.comoOrigen, '-33.1,-71.5');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('el vendedor ve su ruta en el mapa', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PantallaMapaVendedor(
+          repositorio: MemoriaPedidosRepository([_pedido('a', 0)]),
+          vendedorEmail: _email,
+          ubicar: () async =>
+              const UbicacionActual(latitude: -33.1, longitude: -71.5),
+          rutas: _rutasFalsas([
+            [0, 1],
+            [1, 0],
+          ]),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Desde donde estas.'), findsOneWidget);
+    expect(find.byType(ListTile), findsOneWidget);
+  });
+
+  test('una direccion que no existe no bota el resto de la ruta', () async {
+    final rutas = RutasOsm(
+      pausaBusqueda: Duration.zero,
+      cliente: MockClient((request) async {
+        if (request.url.path.contains('search')) {
+          final falla = request.url.queryParameters['q'] == 'mala';
+          return http.Response(
+            falla ? '[]' : '[{"lat":"-33","lon":"-71"}]',
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'code': 'Ok',
+            'routes': [
+              {
+                'distance': 1,
+                'duration': 1,
+                'geometry': {
+                  'coordinates': [
+                    [-71, -33],
+                  ],
+                },
+              },
+            ],
+          }),
+          200,
+        );
+      }),
+    );
+
+    final ruta = await rutas.calcular(
+      origen: '-33,-71',
+      paradas: ['mala', 'buena'],
+      optimizar: false,
+      omitirNoEncontradas: true,
+    );
+
+    expect(ruta.orden, [1]);
+  });
+
+  testWidgets('el admin ve donde esta cada repartidor', (tester) async {
+    final repositorio = MemoriaPedidosRepository([]);
+    await repositorio.guardarUbicacion(_email, -33.1, -71.5);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PantallaUbicaciones(
+          repositorio: repositorio,
+          cargarVendedores: () async => [
+            {'correo': _email, 'nombre': 'Ana'},
+            {'correo': 'otro@demo.cl', 'nombre': 'Beto'},
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Visto recien.'), findsOneWidget);
+    expect(find.text('Todavia no comparte su ubicacion.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 

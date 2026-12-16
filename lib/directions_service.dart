@@ -54,6 +54,10 @@ class ErrorRuta implements Exception {
   String toString() => mensaje;
 }
 
+class DireccionNoEncontrada extends ErrorRuta {
+  const DireccionNoEncontrada(super.mensaje);
+}
+
 class RutasOsm {
   RutasOsm({
     http.Client? cliente,
@@ -78,19 +82,32 @@ class RutasOsm {
     required List<String> paradas,
     CriterioRuta criterio = CriterioRuta.tiempo,
     bool optimizar = true,
+    // Las paradas que no se ubiquen quedan fuera en vez de fallar todo; las
+    // que entran se leen en [RutaCalculada.orden].
+    bool omitirNoEncontradas = false,
     void Function(int buscadas, int total)? alBuscar,
   }) async {
     final textos = [origen, ...paradas];
     final puntos = <LatLng>[];
+    final incluidas = <int>[];
     for (var i = 0; i < textos.length; i++) {
       alBuscar?.call(i + 1, textos.length);
-      puntos.add(await _ubicar(textos[i]));
+      try {
+        puntos.add(await _ubicar(textos[i]));
+        if (i > 0) incluidas.add(i - 1);
+      } on DireccionNoEncontrada {
+        if (i == 0 || !omitirNoEncontradas) rethrow;
+      }
+    }
+    if (incluidas.isEmpty) {
+      throw const ErrorRuta('No se encontro ninguna de las direcciones.');
     }
 
-    var orden = List<int>.generate(paradas.length, (i) => i);
+    // Posiciones dentro de las incluidas.
+    var orden = List<int>.generate(incluidas.length, (i) => i);
     int? distanciaOriginal;
     int? duracionOriginal;
-    if (optimizar && paradas.length > 1) {
+    if (optimizar && incluidas.length > 1) {
       final tabla = await _pedir(
         '$osrm/table/v1/driving/${_coordenadas(puntos)}'
         '?annotations=duration,distance',
@@ -140,7 +157,7 @@ class RutasOsm {
           ),
       ],
       puntosParadas: enOrden,
-      orden: orden,
+      orden: [for (final i in orden) incluidas[i]],
       distanciaOriginalMetros: distanciaOriginal,
       duracionOriginalSegundos: duracionOriginal,
     );
@@ -178,7 +195,7 @@ class RutasOsm {
       ),
     );
     if (resultados is! List || resultados.isEmpty) {
-      throw ErrorRuta('No se encontro la direccion "$texto".');
+      throw DireccionNoEncontrada('No se encontro la direccion "$texto".');
     }
     final primero = resultados.first as Map;
     return _ubicaciones[clave] = LatLng(
