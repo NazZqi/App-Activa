@@ -7,6 +7,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:ruteando_app/directions_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ruteando_app/models/cliente.dart';
+import 'package:ruteando_app/location_service.dart';
 import 'package:ruteando_app/models/pedido.dart';
 import 'package:ruteando_app/pantalla_ruta.dart';
 import 'package:ruteando_app/widgets/mapa_rutas.dart';
@@ -341,6 +342,54 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
   });
 
+  testWidgets('con entregas hoy la ruta parte del GPS del vendedor', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final repositorio = MemoriaPedidosRepository([
+      _pedido('a', 0).copyWith(
+        cierre: const CierrePedido(
+          bidones: 1,
+          precio: 1000,
+          documento: DocumentoVenta.boleta,
+          formaPago: FormaPago.efectivo,
+        ),
+        fechaCompletado: DateTime.now(),
+      ),
+      _pedido('b', 1),
+    ]);
+    await repositorio.guardarUbicacion(_email, -33.1, -71.5);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PantallaRuta(
+          pedidos: repositorio,
+          cargarVendedores: () async => [
+            {'correo': _email, 'nombre': 'Ana'},
+          ],
+          rutas: _rutasFalsas([
+            [0, 1],
+            [1, 0],
+          ]),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cargar pedidos'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ana'));
+    await tester.pumpAndSettle();
+
+    final origen = tester.widget<TextField>(
+      find.widgetWithText(TextField, 'Origen'),
+    );
+    expect(origen.controller!.text, '-33.1,-71.5');
+    await tester.pump(const Duration(seconds: 13));
+  });
+
   testWidgets('Rutas usa el menu comun, con acceso a pedidos', (tester) async {
     SharedPreferences.setMockInitialValues({});
     tester.view.physicalSize = const Size(1200, 1000);
@@ -400,6 +449,56 @@ void main() {
     );
 
     expect(tester.takeException(), isNull);
+  });
+
+  test('la ruta parte de Activa en la manana y del vendedor despues', () {
+    final ahora = DateTime(2026, 3, 5, 15);
+    Ubicacion gps(int minutos) => Ubicacion(
+      lat: -33,
+      lng: -71,
+      actualizado: ahora.subtract(Duration(minutes: minutos)),
+    );
+    final entregado = _pedido('a', 0).copyWith(
+      cierre: const CierrePedido(
+        bidones: 1,
+        precio: 1000,
+        documento: DocumentoVenta.boleta,
+        formaPago: FormaPago.efectivo,
+      ),
+      fechaCompletado: ahora.subtract(const Duration(hours: 1)),
+    );
+
+    expect(puntoDePartida([], gps(1), ahora).origen, origenActiva);
+    expect(puntoDePartida([entregado], gps(1), ahora).origen, '-33.0,-71.0');
+    expect(
+      puntoDePartida([entregado], gps(40), ahora).origen,
+      direccionParada(entregado),
+    );
+    // Las entregas de ayer no cuentan.
+    final manana = ahora.add(const Duration(days: 1));
+    expect(puntoDePartida([entregado], null, manana).origen, origenActiva);
+  });
+
+  testWidgets('la app del vendedor comparte su ubicacion', (tester) async {
+    final repositorio = MemoriaPedidosRepository([_pedido('a', 0)]);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PantallaVendedor(
+          repositorio: repositorio,
+          vendedorEmail: _email,
+          nombre: 'Ana',
+          ubicar: () async =>
+              const UbicacionActual(latitude: -33.1, longitude: -71.5),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Compartiendo tu ubicacion'), findsOneWidget);
+    final guardada = await repositorio.ubicacion(_email);
+    expect(guardada!.comoOrigen, '-33.1,-71.5');
+    await tester.pumpWidget(const SizedBox());
   });
 
   test('lee la lista pegada desde Excel y avisa las filas incompletas', () {

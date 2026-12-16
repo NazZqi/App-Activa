@@ -10,7 +10,11 @@ export 'location_service.dart' show UbicacionActual;
 external _Geolocation? get _geolocation;
 
 extension type _Geolocation._(JSObject _) implements JSObject {
-  external void getCurrentPosition(JSFunction success, JSFunction error);
+  external void getCurrentPosition(
+    JSFunction success,
+    JSFunction error,
+    JSAny? options,
+  );
 }
 
 Future<UbicacionActual> obtenerUbicacionActual() {
@@ -41,6 +45,8 @@ Future<UbicacionActual> obtenerUbicacionActual() {
         message ?? 'No se pudo obtener la ubicacion actual.',
       );
     }).toJS,
+    // Sin esto la posicion puede salir de la red, con kilometros de error.
+    {'enableHighAccuracy': true, 'timeout': 15000}.jsify(),
   );
 
   return completer.future;

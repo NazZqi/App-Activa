@@ -197,6 +197,69 @@ List<Pedido> aplicarOrdenRuta(List<Pedido> ruta, List<String> ids) {
   ];
 }
 
+/// Local de Activa: de aqui salen las rutas en la manana.
+const origenActiva = 'Pasaje Chilco 70, Curauma, Chile';
+
+/// Ultima posicion que compartio el celular de un vendedor.
+class Ubicacion {
+  const Ubicacion({
+    required this.lat,
+    required this.lng,
+    required this.actualizado,
+  });
+
+  final double lat;
+  final double lng;
+  final DateTime actualizado;
+
+  String get comoOrigen => '$lat,$lng';
+
+  /// Con el telefono bloqueado deja de enviarse: pasado un rato no sirve.
+  bool reciente(DateTime ahora) =>
+      ahora.difference(actualizado) <= const Duration(minutes: 15);
+}
+
+/// Desde donde parte la ruta: Activa mientras no haya entregas hoy; despues,
+/// donde esta el vendedor o, sin GPS reciente, su ultima entrega.
+({String origen, String motivo}) puntoDePartida(
+  List<Pedido> pedidos,
+  Ubicacion? gps,
+  DateTime ahora,
+) {
+  Pedido? ultima;
+  for (final pedido in pedidos) {
+    final fecha = pedido.fechaCompletado?.toLocal();
+    if (!pedido.completado ||
+        fecha == null ||
+        fecha.year != ahora.year ||
+        fecha.month != ahora.month ||
+        fecha.day != ahora.day) {
+      continue;
+    }
+    if (ultima == null || fecha.isAfter(ultima.fechaCompletado!)) {
+      ultima = pedido;
+    }
+  }
+
+  if (ultima == null) {
+    return (
+      origen: origenActiva,
+      motivo: 'Parte desde Activa: aun no hay entregas hoy.',
+    );
+  }
+  if (gps != null && gps.reciente(ahora)) {
+    final minutos = ahora.difference(gps.actualizado).inMinutes;
+    return (
+      origen: gps.comoOrigen,
+      motivo: 'Parte desde su ubicacion de hace $minutos min.',
+    );
+  }
+  return (
+    origen: direccionParada(ultima),
+    motivo: 'Sin GPS reciente: parte desde su ultima entrega.',
+  );
+}
+
 String formatearPesos(int monto) {
   final digitos = monto.abs().toString();
   final partes = StringBuffer();

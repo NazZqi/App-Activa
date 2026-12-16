@@ -51,7 +51,7 @@ class _PantallaRutaState extends State<PantallaRuta> {
   String? _ultimoTiempo;
 
   final TextEditingController _origenController = TextEditingController(
-    text: 'Pasaje Chilco 70, Curauma, Chile', // Activa
+    text: origenActiva,
   );
   final List<TextEditingController> _paradaControllers = [
     TextEditingController(text: 'Terminal Rodoviario Valparaiso, Chile'),
@@ -203,6 +203,8 @@ class _PantallaRutaState extends State<PantallaRuta> {
   Future<void> _elegirYCargarPedidos() async {
     Map<String, String>? vendedor;
     List<Pedido> ruta;
+    ({String origen, String motivo}) partida;
+    Ubicacion? gps;
     try {
       final vendedores =
           await (widget.cargarVendedores ?? cargarRepartidoresAsignables)();
@@ -225,7 +227,16 @@ class _PantallaRutaState extends State<PantallaRuta> {
         ),
       );
       if (vendedor == null) return;
-      ruta = await _pendientesDe(vendedor);
+      final correo = vendedor['correo']!.toLowerCase().trim();
+      final pedidos = await _pedidos.listar(vendedorEmail: correo);
+      ruta = ordenarRuta(pedidos);
+      // Sin GPS se puede armar la ruta igual.
+      try {
+        gps = await _pedidos.ubicacion(correo);
+      } catch (e) {
+        debugPrint('No se pudo leer la ubicacion del vendedor: $e');
+      }
+      partida = puntoDePartida(pedidos, gps, DateTime.now());
     } catch (e) {
       debugPrint('No se pudieron cargar los pedidos: $e');
       if (mounted) _avisar('No se pudieron cargar los pedidos.');
@@ -243,6 +254,7 @@ class _PantallaRutaState extends State<PantallaRuta> {
       ...ruta.where((p) => !p.prioridad),
     ].take(_maximoParadas).toList();
 
+    _origenController.text = partida.origen;
     setState(() {
       for (final controller in _paradaControllers) {
         controller.removeListener(_onCampoRutaCambiado);
@@ -273,13 +285,40 @@ class _PantallaRutaState extends State<PantallaRuta> {
       _estimacionValor = 'Ingresa origen y paradas';
       _estado = '${elegidos.length} pedidos cargados.';
     });
-    if (elegidos.length < ruta.length) {
-      _avisar(
-        'La ruta admite $_maximoParadas paradas: '
-        'entraron ${elegidos.length} de ${ruta.length} pedidos.',
-      );
-    }
     await _generarRuta();
+    // En la manana manda Activa; si ya salio, el admin puede usar su GPS.
+    final posicion = gps;
+    final ofrecerGps =
+        partida.origen == origenActiva &&
+        posicion != null &&
+        posicion.reciente(DateTime.now());
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          showCloseIcon: true,
+          persist: false,
+          duration: const Duration(seconds: 12),
+          content: Text(
+            elegidos.length < ruta.length
+                ? '${partida.motivo} La ruta admite $_maximoParadas paradas: '
+                      'entraron ${elegidos.length} de ${ruta.length} pedidos.'
+                : partida.motivo,
+          ),
+          action: ofrecerGps
+              ? SnackBarAction(
+                  label: 'Usar su GPS',
+                  onPressed: () {
+                    // Puede haber cambiado de pantalla o envejecido.
+                    if (!mounted || !posicion.reciente(DateTime.now())) return;
+                    _origenController.text = posicion.comoOrigen;
+                    _generarRuta();
+                  },
+                )
+              : null,
+        ),
+      );
   }
 
   /// Deja la lista del vendedor en el mismo orden de la ruta generada.

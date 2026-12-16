@@ -82,6 +82,7 @@ class SupabaseRestService {
     String table,
     Map<String, dynamic> data, {
     String? onConflict,
+    bool estricto = false,
   }) async {
     if (!isConfigured) {
       return;
@@ -100,6 +101,13 @@ class SupabaseRestService {
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
       debugPrint('Supabase upsert $table fallo: ${response.body}');
+      if (estricto) {
+        throw SupabaseRestException(
+          'No se pudo guardar en $table.',
+          response.statusCode,
+          response.body,
+        );
+      }
     }
   }
 
