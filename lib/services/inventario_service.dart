@@ -2,7 +2,6 @@ import 'dart:async';
 
 import '../models/movimiento_inventario.dart';
 import '../models/producto_inventario.dart';
-import '../models/stock_repartidor_inventario.dart';
 import '../persistencia_rutas.dart';
 import 'supabase_rest_service.dart';
 
@@ -13,13 +12,6 @@ class InventarioService {
   Stream<List<ProductoInventario>> observarProductos() async* {
     yield await _cargarProductos();
     yield* _cambiosController.stream.asyncMap((_) => _cargarProductos());
-  }
-
-  Stream<List<StockRepartidorInventario>> observarStockRepartidores() async* {
-    yield await _cargarStockRepartidores();
-    yield* _cambiosController.stream.asyncMap(
-      (_) => _cargarStockRepartidores(),
-    );
   }
 
   Stream<List<MovimientoInventario>> obtenerUltimosMovimientos({
@@ -98,29 +90,6 @@ class InventarioService {
         'id': SupabaseConfig.eq(id),
       },
     );
-    _notificarCambios();
-  }
-
-  Future<void> guardarStockRepartidor(StockRepartidorInventario stock) async {
-    final id = stock.id.isNotEmpty
-        ? stock.id
-        : _normalizarDocumento(stock.email);
-    final guardado = StockRepartidorInventario(
-      id: id.isNotEmpty ? id : 'stock_${DateTime.now().microsecondsSinceEpoch}',
-      nombre: stock.nombre,
-      email: stock.email.toLowerCase().trim(),
-      bidonesCargados: stock.bidonesCargados,
-      bidonesEntregados: stock.bidonesEntregados,
-      bidonesRetornados: stock.bidonesRetornados,
-      bidonesDanados: stock.bidonesDanados,
-      actualizadoEn: DateTime.now(),
-    );
-
-    await supabaseRest.upsert('inventario_stock_repartidores', {
-      'empresa_key': await empresaOperativaKey(),
-      ...guardado.toMap(),
-      'actualizado': DateTime.now().toIso8601String(),
-    }, onConflict: 'empresa_key,id');
     _notificarCambios();
   }
 
@@ -221,15 +190,6 @@ class InventarioService {
     return rows.map(ProductoInventario.fromMap).toList();
   }
 
-  Future<List<StockRepartidorInventario>> _cargarStockRepartidores() async {
-    final rows = await supabaseRest.select(
-      'inventario_stock_repartidores',
-      filters: {'empresa_key': SupabaseConfig.eq(await empresaOperativaKey())},
-      order: 'nombre.asc',
-    );
-    return rows.map(StockRepartidorInventario.fromMap).toList();
-  }
-
   Future<List<MovimientoInventario>> _cargarMovimientos({
     required int limite,
   }) async {
@@ -306,10 +266,6 @@ class InventarioService {
     }
 
     return 'Disponible';
-  }
-
-  String _normalizarDocumento(String valor) {
-    return valor.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9._-]'), '_');
   }
 
   void _notificarCambios() {

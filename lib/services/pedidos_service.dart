@@ -17,6 +17,9 @@ abstract class PedidosRepository {
 
   Future<void> completar(Pedido pedido, CierrePedido cierre);
 
+  /// Solo el administrador: marca (o desmarca) que la factura ya se emitio.
+  Future<void> marcarFacturada(Pedido pedido, bool facturada);
+
   /// Solo pedidos pendientes: una venta completada no se borra.
   Future<void> eliminar(String id);
 
@@ -155,8 +158,29 @@ class SupabasePedidosRepository implements PedidosRepository {
       'precio': cierre.precio,
       'documento': cierre.documento.valor,
       'forma_pago': cierre.formaPago.valor,
+      // Sin productos no se envia la columna: las ventas sin detalle siguen
+      // funcionando aunque la base aun no la tenga.
+      if (cierre.productos.isNotEmpty)
+        'productos': [for (final linea in cierre.productos) linea.aMapa()],
+      if (cierre.factura != null) ...{
+        'factura_rut': cierre.factura!.rut,
+        'factura_razon_social': cierre.factura!.razonSocial,
+        'factura_giro': cierre.factura!.giro,
+      },
       'completado': DateTime.now().toUtc().toIso8601String(),
     });
+  }
+
+  @override
+  Future<void> marcarFacturada(Pedido pedido, bool facturada) async {
+    final filas = await _rest.update(
+      _tabla,
+      {'facturada': facturada},
+      filters: {'id': SupabaseConfig.eq(pedido.id)},
+    );
+    if (filas.isEmpty) {
+      throw StateError('El pedido ${pedido.id} no se pudo actualizar.');
+    }
   }
 
   @override
@@ -200,6 +224,9 @@ class SupabasePedidosRepository implements PedidosRepository {
         'telefono': cliente.telefono,
         // Aqui si se envian vacias: asi se pueden borrar las notas.
         'notas': cliente.notas,
+        'rut': cliente.rut,
+        'razon_social': cliente.razonSocial,
+        'giro': cliente.giro,
       },
       filters: {'id': SupabaseConfig.eq(cliente.id)},
     );
@@ -216,13 +243,15 @@ class SupabasePedidosRepository implements PedidosRepository {
   }) async {
     final filas = [for (final cliente in clientes) cliente.aFila()];
     // Supabase exige las mismas columnas en todas las filas de un envio.
-    for (final conNotas in [true, false]) {
+    final grupos = <String, List<Map<String, dynamic>>>{};
+    for (final fila in filas) {
+      final columnas = (fila.keys.toList()..sort()).join(',');
+      grupos.putIfAbsent(columnas, () => []).add(fila);
+    }
+    for (final grupo in grupos.values) {
       await _rest.insertarVarios(
         'clientes',
-        [
-          for (final fila in filas)
-            if (fila.containsKey('notas') == conNotas) fila,
-        ],
+        grupo,
         onConflict: 'id',
         actualizar: actualizar,
       );
@@ -327,6 +356,11 @@ class MemoriaPedidosRepository implements PedidosRepository {
     _reemplazar(
       pedido.copyWith(cierre: cierre, fechaCompletado: DateTime.now()),
     );
+  }
+
+  @override
+  Future<void> marcarFacturada(Pedido pedido, bool facturada) async {
+    _reemplazar(pedido.copyWith(facturada: facturada));
   }
 
   @override

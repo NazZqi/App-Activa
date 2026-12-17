@@ -4,13 +4,18 @@
 import 'package:flutter/material.dart';
 
 import 'location_service.dart';
+import 'models/carga_vendedor.dart';
 import 'models/cliente.dart';
 import 'models/pedido.dart';
+import 'models/producto_inventario.dart';
 import 'pantalla_clientes.dart';
 import 'pantalla_pedidos_admin.dart';
 import 'pantalla_ruta.dart';
 import 'pantalla_vendedor.dart';
+import 'services/cargas_service.dart';
 import 'services/pedidos_service.dart';
+import 'widgets/carga_vendedor_dialog.dart';
+import 'widgets/stock_vendedores.dart';
 import 'colores.dart';
 
 const _email = 'vendedor@demo.cl';
@@ -53,12 +58,81 @@ Pedido _entregadoHoy() => Pedido(
     precio: 10000,
     documento: DocumentoVenta.boleta,
     formaPago: FormaPago.efectivo,
+    productos: [LineaProducto(id: 'p20', nombre: 'Bidón 20L', cantidad: 4)],
   ),
+);
+
+/// Venta con factura de hoy, para ver la pestaña Facturas.
+Pedido _facturaHoy() => Pedido(
+  id: 'demo_factura',
+  vendedorEmail: _email,
+  cliente: 'Oficina Contable',
+  direccion: 'Av. Universidad 100',
+  zona: 'Curauma',
+  telefono: '+56933334444',
+  bidonesSolicitados: 6,
+  fechaCreacion: DateTime.now(),
+  fechaCompletado: DateTime.now().subtract(const Duration(minutes: 20)),
+  cierre: const CierrePedido(
+    bidones: 6,
+    precio: 23800,
+    documento: DocumentoVenta.factura,
+    formaPago: FormaPago.transferencia,
+    productos: [LineaProducto(id: 'p20', nombre: 'Bidón 20L', cantidad: 6)],
+    factura: DatosFactura(
+      rut: '76.123.456-0',
+      razonSocial: 'Oficina Contable SpA',
+      giro: 'Servicios contables',
+    ),
+  ),
+);
+
+ProductoInventario _producto(String id, String nombre, String categoria) =>
+    ProductoInventario(
+      id: id,
+      nombre: nombre,
+      categoria: categoria,
+      descripcion: '',
+      stockActual: 40,
+      stockMinimo: 5,
+      unidad: 'unidad',
+      precioUnidad: 2500,
+      estado: 'Disponible',
+    );
+
+/// Lo que carga un camion de Activa: bidones, agua con gas y dispensadores.
+MemoriaCargasRepository cargasDemo() => MemoriaCargasRepository(
+  productos: [
+    _producto('p20', 'Bidón 20L', 'Bidones'),
+    _producto('p10', 'Bidón 10L', 'Bidones'),
+    _producto('p5', 'Bidón 5L', 'Bidones'),
+    _producto('soda', 'Agua soda', 'Botellas'),
+    _producto('d_fc', 'Dispensador agua fría/caliente', 'Accesorios'),
+    _producto('d_ped', 'Dispensador de pedestal', 'Accesorios'),
+    _producto('d_usb', 'Dispensador recargable USB', 'Accesorios'),
+  ],
+  cargas: [
+    CargaVendedor(
+      vendedorEmail: _email,
+      fecha: DateTime.now(),
+      productoId: 'p20',
+      productoNombre: 'Bidón 20L',
+      cargados: 30,
+    ),
+    CargaVendedor(
+      vendedorEmail: _email,
+      fecha: DateTime.now(),
+      productoId: 'p10',
+      productoNombre: 'Bidón 10L',
+      cargados: 12,
+    ),
+  ],
 );
 
 MemoriaPedidosRepository repositorioDemo() => MemoriaPedidosRepository(
   [
     _entregadoHoy(),
+    _facturaHoy(),
     _ejemplo(0, 'Almacén Don Luis', 'Av. Pedro Montt 2050', 'Valparaíso', 3),
     _ejemplo(1, 'Oficina Contable', 'Av. Universidad 320', 'Curauma', 5),
     _ejemplo(2, 'Familia Rojas', '1 Norte 461', 'Viña del Mar', 2),
@@ -83,12 +157,17 @@ Future<List<Map<String, String>>> _vendedores() async => [
   {'correo': _email, 'nombre': _nombre},
 ];
 
-void main() => runApp(DemoRuteando(repositorio: repositorioDemo()));
+void main() =>
+    runApp(DemoRuteando(repositorio: repositorioDemo(), cargas: cargasDemo()));
 
 class DemoRuteando extends StatelessWidget {
-  const DemoRuteando({super.key, required this.repositorio});
+  DemoRuteando({super.key, required this.repositorio, CargasRepository? cargas})
+    : _cargas = cargas ?? cargasDemo();
 
   final PedidosRepository repositorio;
+
+  /// Productos y carga del camion; sin indicar, los de ejemplo.
+  final CargasRepository _cargas;
 
   @override
   Widget build(BuildContext context) {
@@ -141,6 +220,11 @@ class DemoRuteando extends StatelessWidget {
           ),
         ),
         (
+          Icons.inventory_2_outlined,
+          'Ver el stock de los vendedores',
+          () => _abrir(context, _stockVendedores()),
+        ),
+        (
           Icons.groups,
           'Ver y crear clientes',
           () => _abrir(context, PantallaClientes(repositorio: repositorio)),
@@ -161,7 +245,43 @@ class DemoRuteando extends StatelessWidget {
     ),
   );
 
+  /// El resumen de Inventario, solo con lo que se carga en el camion.
+  Widget _stockVendedores() => Builder(
+    builder: (context) => Scaffold(
+      appBar: AppBar(
+        title: const Text('Stock de vendedores · hoy'),
+        backgroundColor: azulActiva,
+        foregroundColor: Colors.white,
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton.icon(
+              onPressed: () => abrirCargaVendedor(
+                context,
+                cargas: _cargas,
+                pedidos: repositorio,
+                vendedores: () async => [(correo: _email, nombre: _nombre)],
+              ),
+              icon: const Icon(Icons.local_shipping_outlined),
+              label: const Text('Registrar carga'),
+            ),
+          ),
+          const SizedBox(height: 12),
+          StockVendedores(
+            cargas: _cargas,
+            pedidos: repositorio,
+            vendedores: () async => [(correo: _email, nombre: _nombre)],
+          ),
+        ],
+      ),
+    ),
+  );
+
   Widget _inicioVendedor() => PantallaVendedor(
+    cargas: _cargas,
     repositorio: repositorio,
     vendedorEmail: _email,
     nombre: _nombre,

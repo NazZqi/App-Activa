@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/cliente.dart';
+import '../models/rut.dart';
 
 /// Pide los datos de un cliente nuevo o, con [actual], corrige los de uno
 /// existente. El nombre y la direccion forman su identidad: al editar no se
@@ -28,10 +29,24 @@ class _FormularioClienteState extends State<_FormularioCliente> {
   late final _zona = TextEditingController(text: widget.actual?.zona);
   late final _telefono = TextEditingController(text: widget.actual?.telefono);
   late final _notas = TextEditingController(text: widget.actual?.notas);
+  late final _rut = TextEditingController(text: widget.actual?.rut);
+  late final _razonSocial = TextEditingController(
+    text: widget.actual?.razonSocial,
+  );
+  late final _giro = TextEditingController(text: widget.actual?.giro);
 
   @override
   void dispose() {
-    for (final controller in [_nombre, _direccion, _zona, _telefono, _notas]) {
+    for (final controller in [
+      _nombre,
+      _direccion,
+      _zona,
+      _telefono,
+      _notas,
+      _rut,
+      _razonSocial,
+      _giro,
+    ]) {
       controller.dispose();
     }
     super.dispose();
@@ -50,6 +65,9 @@ class _FormularioClienteState extends State<_FormularioCliente> {
         zona: _zona.text.trim(),
         telefono: _telefono.text.trim(),
         notas: _notas.text.trim(),
+        rut: _rut.text.trim().isEmpty ? '' : formatearRut(_rut.text),
+        razonSocial: _razonSocial.text.trim(),
+        giro: _giro.text.trim(),
       ),
     );
   }
@@ -109,6 +127,30 @@ class _FormularioClienteState extends State<_FormularioCliente> {
                   decoration: const InputDecoration(
                     labelText: 'Notas (opcional)',
                   ),
+                ),
+                Text(
+                  'Datos para factura (opcional)',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                TextFormField(
+                  controller: _rut,
+                  decoration: const InputDecoration(labelText: 'RUT'),
+                  validator: (valor) =>
+                      valor == null ||
+                          valor.trim().isEmpty ||
+                          esRutValido(valor)
+                      ? null
+                      : 'RUT no válido',
+                ),
+                TextFormField(
+                  controller: _razonSocial,
+                  textCapitalization: TextCapitalization.words,
+                  decoration: const InputDecoration(labelText: 'Razón social'),
+                ),
+                TextFormField(
+                  controller: _giro,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(labelText: 'Giro'),
                 ),
               ],
             ),

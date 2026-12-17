@@ -4,8 +4,12 @@ import 'package:flutter/services.dart';
 import 'menu_drawer.dart';
 import 'models/movimiento_inventario.dart';
 import 'models/producto_inventario.dart';
-import 'models/stock_repartidor_inventario.dart';
+import 'persistencia_rutas.dart';
+import 'services/cargas_service.dart';
 import 'services/inventario_service.dart';
+import 'services/pedidos_service.dart';
+import 'widgets/carga_vendedor_dialog.dart';
+import 'widgets/stock_vendedores.dart';
 import 'widgets/campana_notificaciones_admin.dart';
 import 'widgets/menu_perfil_appbar.dart';
 import 'colores.dart';
@@ -64,7 +68,17 @@ String _iconoProducto(ProductoInventario producto) {
 }
 
 class PantallaInventario extends StatefulWidget {
-  const PantallaInventario({super.key});
+  const PantallaInventario({
+    super.key,
+    this.cargas,
+    this.pedidos,
+    this.cargarVendedores,
+  });
+
+  /// Se reemplazan en las pruebas; sin indicar usan Supabase.
+  final CargasRepository? cargas;
+  final PedidosRepository? pedidos;
+  final Future<List<Map<String, String>>> Function()? cargarVendedores;
 
   @override
   State<PantallaInventario> createState() => _PantallaInventarioState();
@@ -90,6 +104,15 @@ class _PantallaInventarioState extends State<PantallaInventario> {
   static const List<String> _unidades = ['unidad', 'pack', 'caja'];
 
   final InventarioService _inventarioService = InventarioService();
+  late final CargasRepository _cargas =
+      widget.cargas ?? SupabaseCargasRepository();
+  late final PedidosRepository _pedidos =
+      widget.pedidos ?? SupabasePedidosRepository();
+  late final Future<List<Map<String, String>>> Function() _cargarVendedores =
+      widget.cargarVendedores ?? cargarRepartidoresAsignables;
+
+  /// Sube al guardar una carga para que el resumen se vuelva a leer.
+  int _versionStock = 0;
 
   String _mensajeErrorAmigable(Object error) {
     final texto = error.toString();
@@ -134,15 +157,15 @@ class _PantallaInventarioState extends State<PantallaInventario> {
           final productos =
               productosSnapshot.data ?? const <ProductoInventario>[];
 
-          return StreamBuilder<List<StockRepartidorInventario>>(
-            stream: _inventarioService.observarStockRepartidores(),
-            builder: (context, stockSnapshot) {
-              if (stockSnapshot.hasError) {
+          return StreamBuilder<List<MovimientoInventario>>(
+            stream: _inventarioService.obtenerUltimosMovimientos(limite: 12),
+            builder: (context, movimientosSnapshot) {
+              if (movimientosSnapshot.hasError) {
                 return Center(
                   child: Padding(
                     padding: const EdgeInsets.all(24),
                     child: Text(
-                      'No se pudo cargar la informacion por repartidor: ${_mensajeErrorAmigable(stockSnapshot.error!)}',
+                      'No se pudieron cargar los movimientos: ${_mensajeErrorAmigable(movimientosSnapshot.error!)}',
                       textAlign: TextAlign.center,
                       style: const TextStyle(color: Colors.red),
                     ),
@@ -150,54 +173,39 @@ class _PantallaInventarioState extends State<PantallaInventario> {
                 );
               }
 
-              return StreamBuilder<List<MovimientoInventario>>(
-                stream: _inventarioService.obtenerUltimosMovimientos(
-                  limite: 12,
-                ),
-                builder: (context, movimientosSnapshot) {
-                  if (movimientosSnapshot.hasError) {
-                    return Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Text(
-                          'No se pudieron cargar los movimientos: ${_mensajeErrorAmigable(movimientosSnapshot.error!)}',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(color: Colors.red),
-                        ),
-                      ),
-                    );
-                  }
+              final movimientos =
+                  movimientosSnapshot.data ?? const <MovimientoInventario>[];
 
-                  final movimientos =
-                      movimientosSnapshot.data ??
-                      const <MovimientoInventario>[];
-
-                  return RefreshIndicator(
-                    onRefresh: () async {
-                      setState(() {});
-                    },
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 980),
-                        child: _InventarioContenido(
-                          productos: productos,
-                          movimientos: movimientos,
-                          categorias: _categorias,
-                          cargandoMovimientos:
-                              movimientosSnapshot.connectionState ==
-                              ConnectionState.waiting,
-                          onCrearProducto: () => _abrirFormularioProducto(),
-                          onEditar: _abrirFormularioProducto,
-                          onEliminar: _confirmarEliminarProducto,
-                          onGuardarStock: _abrirFormularioStockRepartidor,
-                          onRegistrarMovimiento: () =>
-                              _abrirFormularioMovimiento(productos),
-                          onEliminarMovimiento: _confirmarEliminarMovimiento,
-                        ),
-                      ),
-                    ),
-                  );
+              return RefreshIndicator(
+                onRefresh: () async {
+                  setState(() {});
                 },
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 980),
+                    child: _InventarioContenido(
+                      productos: productos,
+                      movimientos: movimientos,
+                      categorias: _categorias,
+                      cargandoMovimientos:
+                          movimientosSnapshot.connectionState ==
+                          ConnectionState.waiting,
+                      onCrearProducto: () => _abrirFormularioProducto(),
+                      onEditar: _abrirFormularioProducto,
+                      onEliminar: _confirmarEliminarProducto,
+                      onAbrirCarga: _abrirCarga,
+                      stockVendedores: StockVendedores(
+                        cargas: _cargas,
+                        pedidos: _pedidos,
+                        vendedores: _vendedores,
+                        version: _versionStock,
+                      ),
+                      onRegistrarMovimiento: () =>
+                          _abrirFormularioMovimiento(productos),
+                      onEliminarMovimiento: _confirmarEliminarMovimiento,
+                    ),
+                  ),
+                ),
               );
             },
           );
@@ -455,194 +463,25 @@ class _PantallaInventarioState extends State<PantallaInventario> {
     precioUnidadController.dispose();
   }
 
-  Future<void> _abrirFormularioStockRepartidor([
-    StockRepartidorInventario? stock,
-  ]) async {
-    final nombreController = TextEditingController(text: stock?.nombre);
-    final emailController = TextEditingController(text: stock?.email);
-    final cargadosController = TextEditingController(
-      text: stock?.bidonesCargados.toString(),
+  Future<List<VendedorElegible>> _vendedores() async => [
+    for (final vendedor in await _cargarVendedores())
+      if ((vendedor['correo'] ?? '').trim().isNotEmpty)
+        (
+          correo: vendedor['correo']!.toLowerCase().trim(),
+          nombre: (vendedor['nombre'] ?? '').trim().isEmpty
+              ? vendedor['correo']!.trim()
+              : vendedor['nombre']!.trim(),
+        ),
+  ];
+
+  Future<void> _abrirCarga() async {
+    final guardado = await abrirCargaVendedor(
+      context,
+      cargas: _cargas,
+      pedidos: _pedidos,
+      vendedores: _vendedores,
     );
-    final entregadosController = TextEditingController(
-      text: stock?.bidonesEntregados.toString(),
-    );
-    final retornadosController = TextEditingController(
-      text: stock?.bidonesRetornados.toString(),
-    );
-    final danadosController = TextEditingController(
-      text: stock?.bidonesDanados.toString(),
-    );
-
-    var guardando = false;
-    final formKey = GlobalKey<FormState>();
-
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: !guardando,
-      builder: (dialogContext) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            Future<void> guardar() async {
-              if (!(formKey.currentState?.validate() ?? false)) {
-                return;
-              }
-
-              setDialogState(() => guardando = true);
-
-              final stockGuardado = StockRepartidorInventario(
-                id: stock?.id ?? '',
-                nombre: nombreController.text.trim(),
-                email: emailController.text.trim().toLowerCase(),
-                bidonesCargados: int.parse(cargadosController.text.trim()),
-                bidonesEntregados: int.parse(entregadosController.text.trim()),
-                bidonesRetornados: int.parse(retornadosController.text.trim()),
-                bidonesDanados: int.parse(danadosController.text.trim()),
-                actualizadoEn: stock?.actualizadoEn,
-              );
-
-              try {
-                await _inventarioService.guardarStockRepartidor(stockGuardado);
-
-                if (!dialogContext.mounted) {
-                  return;
-                }
-
-                Navigator.of(dialogContext).pop();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Stock del repartidor guardado'),
-                    backgroundColor: Colors.green,
-                  ),
-                );
-              } catch (e) {
-                if (!dialogContext.mounted) {
-                  return;
-                }
-
-                setDialogState(() => guardando = false);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      'No se pudo guardar el stock: ${_mensajeErrorAmigable(e)}',
-                    ),
-                    backgroundColor: Colors.red,
-                  ),
-                );
-              }
-            }
-
-            return AlertDialog(
-              insetPadding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 24,
-              ),
-              contentPadding: const EdgeInsets.fromLTRB(24, 20, 24, 8),
-              title: Text(
-                stock == null
-                    ? 'Registrar stock del repartidor'
-                    : 'Actualizar stock del repartidor',
-              ),
-              content: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 560),
-                child: SingleChildScrollView(
-                  child: Form(
-                    key: formKey,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        TextFormField(
-                          controller: nombreController,
-                          decoration: const InputDecoration(
-                            labelText: 'Nombre',
-                            prefixIcon: Icon(Icons.person_outline),
-                          ),
-                          validator: _validarTextoObligatorio,
-                        ),
-                        const SizedBox(height: 14),
-                        TextFormField(
-                          controller: emailController,
-                          keyboardType: TextInputType.emailAddress,
-                          decoration: const InputDecoration(
-                            labelText: 'Email',
-                            prefixIcon: Icon(Icons.email_outlined),
-                          ),
-                          validator: (valor) {
-                            final texto = valor?.trim() ?? '';
-                            if (texto.isEmpty) {
-                              return 'Campo obligatorio';
-                            }
-
-                            if (!texto.contains('@')) {
-                              return 'Ingresa un email valido';
-                            }
-
-                            return null;
-                          },
-                        ),
-                        const SizedBox(height: 14),
-                        _CamposCantidades(
-                          campos: [
-                            _CampoCantidadConfig(
-                              controller: cargadosController,
-                              label: 'Cargados',
-                              icon: Icons.local_shipping_outlined,
-                            ),
-                            _CampoCantidadConfig(
-                              controller: entregadosController,
-                              label: 'Entregados',
-                              icon: Icons.check_circle_outline,
-                            ),
-                            _CampoCantidadConfig(
-                              controller: retornadosController,
-                              label: 'Retornados',
-                              icon: Icons.keyboard_return,
-                            ),
-                            _CampoCantidadConfig(
-                              controller: danadosController,
-                              label: 'Danados',
-                              icon: Icons.report_problem_outlined,
-                            ),
-                          ],
-                          validator: _validarNumeroNoNegativo,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              actionsPadding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
-              actions: [
-                TextButton(
-                  onPressed: guardando
-                      ? null
-                      : () => Navigator.of(dialogContext).pop(),
-                  child: const Text('Cancelar'),
-                ),
-                FilledButton.icon(
-                  onPressed: guardando ? null : guardar,
-                  icon: guardando
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.save_outlined),
-                  label: const Text('Guardar'),
-                  style: FilledButton.styleFrom(backgroundColor: azulActiva),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-
-    nombreController.dispose();
-    emailController.dispose();
-    cargadosController.dispose();
-    entregadosController.dispose();
-    retornadosController.dispose();
-    danadosController.dispose();
+    if (guardado == true && mounted) setState(() => _versionStock++);
   }
 
   Future<void> _abrirFormularioMovimiento(
@@ -1031,7 +870,8 @@ class _InventarioContenido extends StatelessWidget {
     required this.onCrearProducto,
     required this.onEditar,
     required this.onEliminar,
-    required this.onGuardarStock,
+    required this.onAbrirCarga,
+    required this.stockVendedores,
     required this.onRegistrarMovimiento,
     required this.onEliminarMovimiento,
   });
@@ -1043,7 +883,8 @@ class _InventarioContenido extends StatelessWidget {
   final VoidCallback onCrearProducto;
   final ValueChanged<ProductoInventario> onEditar;
   final ValueChanged<ProductoInventario> onEliminar;
-  final ValueChanged<StockRepartidorInventario?> onGuardarStock;
+  final VoidCallback onAbrirCarga;
+  final Widget stockVendedores;
   final VoidCallback onRegistrarMovimiento;
   final ValueChanged<MovimientoInventario> onEliminarMovimiento;
 
@@ -1062,7 +903,7 @@ class _InventarioContenido extends StatelessWidget {
         const SizedBox(height: 16),
         _AccionesInventario(
           onCrearProducto: onCrearProducto,
-          onGuardarStock: () => onGuardarStock(null),
+          onGuardarStock: onAbrirCarga,
           onRegistrarMovimiento: onRegistrarMovimiento,
         ),
         const SizedBox(height: 20),
@@ -1072,6 +913,18 @@ class _InventarioContenido extends StatelessWidget {
           onEditar: onEditar,
           onEliminar: onEliminar,
         ),
+        const SizedBox(height: 20),
+        _TituloSeccion(
+          titulo: 'Stock de vendedores · hoy',
+          accion: FilledButton.icon(
+            onPressed: onAbrirCarga,
+            icon: const Icon(Icons.local_shipping_outlined),
+            label: const Text('Registrar carga'),
+            style: FilledButton.styleFrom(backgroundColor: azulActiva),
+          ),
+        ),
+        const SizedBox(height: 12),
+        stockVendedores,
         const SizedBox(height: 20),
         _TituloSeccion(
           titulo: 'Historial de movimientos',

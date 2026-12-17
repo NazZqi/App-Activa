@@ -34,6 +34,46 @@ enum FormaPago {
   }
 }
 
+/// Un producto entregado en una venta y cuantas unidades.
+class LineaProducto {
+  const LineaProducto({
+    required this.id,
+    required this.nombre,
+    required this.cantidad,
+  });
+
+  final String id;
+  final String nombre;
+  final int cantidad;
+
+  Map<String, dynamic> aMapa() => {
+    'id': id,
+    'nombre': nombre,
+    'cantidad': cantidad,
+  };
+
+  factory LineaProducto.desdeMapa(Map<String, dynamic> datos) => LineaProducto(
+    id: datos['id']?.toString() ?? '',
+    nombre: datos['nombre']?.toString() ?? '',
+    cantidad: datos['cantidad'] is num
+        ? (datos['cantidad'] as num).toInt()
+        : int.tryParse('${datos['cantidad']}') ?? 0,
+  );
+}
+
+/// Datos del comprador que pide una factura.
+class DatosFactura {
+  const DatosFactura({
+    required this.rut,
+    required this.razonSocial,
+    required this.giro,
+  });
+
+  final String rut;
+  final String razonSocial;
+  final String giro;
+}
+
 /// Datos que el vendedor registra al completar un pedido.
 class CierrePedido {
   const CierrePedido({
@@ -41,14 +81,29 @@ class CierrePedido {
     required this.precio,
     required this.documento,
     required this.formaPago,
+    this.productos = const [],
+    this.factura,
   });
 
+  /// Con [productos], la suma de sus cantidades.
   final int bidones;
 
   /// Total cobrado, en pesos.
   final int precio;
   final DocumentoVenta documento;
   final FormaPago formaPago;
+
+  /// Lo que se entrego, por producto. Vacio en las ventas anteriores.
+  final List<LineaProducto> productos;
+
+  /// Solo cuando el documento es factura.
+  final DatosFactura? factura;
+}
+
+/// El precio cobrado incluye IVA: separa el neto del impuesto (19 %).
+({int neto, int iva}) desglosarIva(int total) {
+  final neto = (total / 1.19).round();
+  return (neto: neto, iva: total - neto);
 }
 
 class Pedido {
@@ -66,6 +121,7 @@ class Pedido {
     this.orden = 0,
     this.cierre,
     this.fechaCompletado,
+    this.facturada = false,
   });
 
   final String id;
@@ -84,6 +140,9 @@ class Pedido {
   final CierrePedido? cierre;
   final DateTime? fechaCompletado;
 
+  /// El administrador ya emitio la factura de esta venta.
+  final bool facturada;
+
   bool get completado => cierre != null;
 
   Pedido copyWith({
@@ -91,6 +150,7 @@ class Pedido {
     int? orden,
     CierrePedido? cierre,
     DateTime? fechaCompletado,
+    bool? facturada,
   }) {
     return Pedido(
       id: id,
@@ -106,6 +166,7 @@ class Pedido {
       orden: orden ?? this.orden,
       cierre: cierre ?? this.cierre,
       fechaCompletado: fechaCompletado ?? this.fechaCompletado,
+      facturada: facturada ?? this.facturada,
     );
   }
 
@@ -135,11 +196,28 @@ class Pedido {
               precio: _entero(fila['precio']),
               documento: documento,
               formaPago: formaPago,
+              productos: _productos(fila['productos']),
+              factura: documento == DocumentoVenta.factura
+                  ? DatosFactura(
+                      rut: fila['factura_rut']?.toString() ?? '',
+                      razonSocial:
+                          fila['factura_razon_social']?.toString() ?? '',
+                      giro: fila['factura_giro']?.toString() ?? '',
+                    )
+                  : null,
             )
           : null,
       fechaCompletado: _fecha(fila['completado']),
+      facturada: fila['facturada'] == true,
     );
   }
+
+  static List<LineaProducto> _productos(Object? valor) => [
+    if (valor is List)
+      for (final item in valor)
+        if (item is Map)
+          LineaProducto.desdeMapa(Map<String, dynamic>.from(item)),
+  ];
 
   /// Columnas para crear el pedido. El cierre se guarda por separado.
   Map<String, dynamic> aFilaNueva() => {
