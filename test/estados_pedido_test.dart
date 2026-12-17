@@ -121,9 +121,7 @@ void main() {
     expect(find.text('No entregados (1)'), findsOneWidget);
   });
 
-  testWidgets('una venta por cobrar la cobra el administrador', (
-    tester,
-  ) async {
+  testWidgets('una venta por cobrar la cobra el administrador', (tester) async {
     final repositorio = MemoriaPedidosRepository([_pedido('a')]);
     await _abrirVendedor(tester, repositorio);
 

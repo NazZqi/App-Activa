@@ -15,6 +15,7 @@ import 'widgets/formulario_cliente.dart';
 import 'widgets/formulario_pedido.dart';
 import 'colores.dart';
 import 'app_visible.dart';
+import 'services/cola_offline.dart';
 
 /// Paradas que Google Maps acepta en un enlace: 9 intermedias y el destino.
 const maximoParadasGoogleMaps = 10;
@@ -73,6 +74,9 @@ class _PantallaVendedorState extends State<PantallaVendedor> {
   List<Pedido> _ruta = [];
   List<Pedido> _completadosHoy = [];
   List<Pedido> _noEntregados = [];
+
+  /// Cambios guardados en el telefono que esperan señal.
+  int _sinEnviar = 0;
   bool _cargando = true;
   bool _guardando = false;
   String? _error;
@@ -140,8 +144,13 @@ class _PantallaVendedorState extends State<PantallaVendedor> {
       final pedidos = await widget.repositorio.listar(
         vendedorEmail: widget.vendedorEmail,
       );
+      final repositorio = widget.repositorio;
+      final sinEnviar = repositorio is RepositorioConCola
+          ? await repositorio.pendientes()
+          : 0;
       if (!mounted || carga != _carga) return;
       setState(() {
+        _sinEnviar = sinEnviar;
         _ruta = ordenarRuta(pedidos);
         _completadosHoy = pedidos
             .where(
@@ -436,6 +445,12 @@ class _PantallaVendedorState extends State<PantallaVendedor> {
               ),
               if (_avisoUbicacion.isNotEmpty)
                 Text(_avisoUbicacion, style: texto.bodySmall),
+              if (_sinEnviar > 0)
+                Text(
+                  'Sin señal: $_sinEnviar ${_sinEnviar == 1 ? 'cambio se enviará' : 'cambios se enviarán'} '
+                  'solos al volver la conexión.',
+                  style: texto.bodySmall?.copyWith(color: Colors.orange[800]),
+                ),
               if (_error != null)
                 Text(
                   _error!,

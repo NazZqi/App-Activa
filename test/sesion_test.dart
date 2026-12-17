@@ -35,11 +35,7 @@ Future<(SupabaseAuthService, List<String>, void Function(Duration))> _entrar({
     }),
   );
   await servicio.signInWithPassword(email: 'v@demo.cl', password: 'x');
-  return (
-    servicio,
-    renovaciones,
-    (Duration paso) => ahora = ahora.add(paso),
-  );
+  return (servicio, renovaciones, (Duration paso) => ahora = ahora.add(paso));
 }
 
 void main() {

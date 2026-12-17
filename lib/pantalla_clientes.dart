@@ -306,6 +306,14 @@ class _DetalleCliente extends StatelessWidget {
               if (cliente.razonSocial.isNotEmpty)
                 Text('Razón social: ${cliente.razonSocial}'),
               if (cliente.giro.isNotEmpty) Text('Giro: ${cliente.giro}'),
+              if (compras.any((p) => p.porCobrar))
+                Text(
+                  'Debe ${formatearPesos(compras.where((p) => p.porCobrar).fold(0, (suma, p) => suma + p.cierre!.precio))}',
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.error,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
               const SizedBox(height: 12),
               Text(
                 'Compras (${compras.length})',
@@ -317,7 +325,9 @@ class _DetalleCliente extends StatelessWidget {
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   title: Text(resumenCierre(pedido.cierre!)),
-                  subtitle: Text(_fecha(pedido)),
+                  subtitle: Text(
+                    '${_fecha(pedido)}${pedido.porCobrar ? ' · Por cobrar' : ''}',
+                  ),
                 ),
             ],
           ),

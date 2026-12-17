@@ -9,7 +9,9 @@ import 'roles.dart';
 import 'pantalla_inventario.dart';
 import 'pantalla_clientes.dart';
 import 'pantalla_pedidos_admin.dart';
+import 'pantalla_reportes.dart';
 import 'pantalla_vendedor.dart';
+import 'services/cola_offline.dart';
 import 'services/pedidos_service.dart';
 import 'perfil_usuario.dart';
 import 'services/app_settings_service.dart';
@@ -358,6 +360,14 @@ class _RuteandoAppState extends State<RuteandoApp> {
         '/empresa': (context) =>
             const PantallaProtegidaAdmin(pantalla: PantallaPrincipal()),
         '/pedidos': _pantallaPedidosAdmin,
+        '/reportes': (context) => PantallaProtegidaAdmin(
+          pantalla: PantallaReportes(
+            repositorio: SupabasePedidosRepository(),
+            cargarVendedores: cargarRepartidoresAsignables,
+            drawer: _buildMenuDrawer(context, currentRoute: '/reportes'),
+            actions: _accionesAdmin(context),
+          ),
+        ),
         // Pantallas antiguas que ahora son parte de Pedidos: los enlaces
         // guardados siguen funcionando.
         '/ubicaciones': _pantallaPedidosAdmin,
@@ -663,9 +673,14 @@ Widget _pantallaPedidosAdmin(BuildContext context) => PantallaProtegidaAdmin(
 );
 
 Widget _pantallaVendedor(BuildContext context) {
+  final correo = supabaseAuth.currentUser?.email.toLowerCase().trim() ?? '';
   return PantallaVendedor(
-    repositorio: SupabasePedidosRepository(),
-    vendedorEmail: supabaseAuth.currentUser?.email.toLowerCase().trim() ?? '',
+    // Sin señal las ventas quedan en el telefono y se envian despues.
+    repositorio: RepositorioConCola(
+      SupabasePedidosRepository(),
+      vendedorEmail: correo,
+    ),
+    vendedorEmail: correo,
     nombre: nombreUsuarioActual(),
     drawer: _buildMenuDrawer(context, currentRoute: '/mis-pedidos'),
     actions: _accionesPerfil(context),

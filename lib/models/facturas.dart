@@ -103,3 +103,6 @@ String csvFacturas(
   }
   return filas.join('\r\n');
 }
+
+/// Una celda de CSV con `;`, entre comillas si hace falta.
+String celdaCsv(String valor) => _celda(valor);

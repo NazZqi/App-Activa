@@ -17,6 +17,7 @@ import 'services/pedidos_service.dart';
 import 'widgets/carga_vendedor_dialog.dart';
 import 'widgets/stock_vendedores.dart';
 import 'colores.dart';
+import 'pantalla_reportes.dart';
 
 const _email = 'vendedor@demo.cl';
 const _nombre = 'Juan';
@@ -216,6 +217,18 @@ class DemoRuteando extends StatelessWidget {
             PantallaPedidosAdmin(
               repositorio: repositorio,
               cargarVendedores: _vendedores,
+            ),
+          ),
+        ),
+        (
+          Icons.bar_chart,
+          'Ver reportes de ventas',
+          () => _abrir(
+            context,
+            PantallaReportes(
+              repositorio: repositorio,
+              cargarVendedores: _vendedores,
+              auditoria: () async => [],
             ),
           ),
         ),
