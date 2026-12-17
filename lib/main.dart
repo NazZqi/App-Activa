@@ -11,6 +11,7 @@ import 'pantalla_asignacion_ruta.dart';
 import 'roles.dart';
 import 'pantalla_monitoreo_entregas.dart';
 import 'pantalla_inventario.dart';
+import 'pantalla_clientes.dart';
 import 'pantalla_pedidos_admin.dart';
 import 'pantalla_vendedor.dart';
 import 'services/pedidos_service.dart';
@@ -403,6 +404,13 @@ class _RuteandoAppState extends State<RuteandoApp> {
             repositorio: SupabasePedidosRepository(),
             cargarVendedores: cargarRepartidoresAsignables,
             drawer: _buildMenuDrawer(context, currentRoute: '/pedidos'),
+            actions: _accionesAdmin(context),
+          ),
+        ),
+        '/clientes': (context) => PantallaProtegidaAdmin(
+          pantalla: PantallaClientes(
+            repositorio: SupabasePedidosRepository(),
+            drawer: _buildMenuDrawer(context, currentRoute: '/clientes'),
             actions: _accionesAdmin(context),
           ),
         ),
@@ -803,6 +811,14 @@ class _PantallaPrincipalState extends State<PantallaPrincipal> {
                 },
               ),
               ListTile(
+                leading: const Icon(Icons.groups_outlined),
+                title: const Text('Clientes'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _abrirRutaInicio(context, '/clientes');
+                },
+              ),
+              ListTile(
                 leading: const Icon(Icons.alt_route),
                 title: const Text('Rutas'),
                 onTap: () => _abrirRutas(context),
@@ -1116,6 +1132,13 @@ class _InicioSidebar extends StatelessWidget {
                     height: itemHeight,
                     compacto: compacto,
                     onTap: () => onAbrirRuta('/pedidos'),
+                  ),
+                  _InicioSidebarItem(
+                    icon: Icons.groups_outlined,
+                    title: 'Clientes',
+                    height: itemHeight,
+                    compacto: compacto,
+                    onTap: () => onAbrirRuta('/clientes'),
                   ),
                   _InicioSidebarItem(
                     icon: Icons.alt_route,

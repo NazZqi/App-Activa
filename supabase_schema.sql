@@ -517,7 +517,8 @@ create policy "clientes_admin_total" on public.clientes
   using (public.ruteando_es_admin())
   with check (public.ruteando_es_admin());
 
--- El vendedor los consulta y agrega nuevos; solo el admin los corrige.
+-- El vendedor los consulta y solo el admin los corrige. Agregar nuevos lo
+-- puede cualquier repartidor activo: crear un cliente no revela los demas.
 drop policy if exists "clientes_vendedor_lectura" on public.clientes;
 create policy "clientes_vendedor_lectura" on public.clientes
   for select to authenticated
@@ -526,4 +527,4 @@ create policy "clientes_vendedor_lectura" on public.clientes
 drop policy if exists "clientes_vendedor_alta" on public.clientes;
 create policy "clientes_vendedor_alta" on public.clientes
   for insert to authenticated
-  with check (public.ruteando_es_vendedor_autorizado());
+  with check (public.ruteando_es_vendedor_activo());
