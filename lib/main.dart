@@ -409,7 +409,8 @@ class _RuteandoAppState extends State<RuteandoApp> {
         '/ubicaciones': (context) => PantallaProtegidaAdmin(
           pantalla: PantallaUbicaciones(
             repositorio: SupabasePedidosRepository(),
-            cargarVendedores: cargarRepartidoresAsignables,
+            cargarVendedores: () =>
+                cargarRepartidoresAsignables(estricto: true),
             drawer: _buildMenuDrawer(context, currentRoute: '/ubicaciones'),
             actions: _accionesAdmin(context),
           ),
@@ -2289,10 +2290,10 @@ class _PantallaConductoresState extends State<PantallaConductores> {
                   : Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.people_alt_outlined,
                           size: 72,
-                          color: azulActiva,
+                          color: Theme.of(context).colorScheme.primary,
                         ),
                         const SizedBox(height: 24),
                         Text(
@@ -2381,8 +2382,8 @@ class _PantallaConductoresState extends State<PantallaConductores> {
               padding: const EdgeInsets.only(bottom: 12),
               child: Text(
                 _mensajeExito!,
-                style: const TextStyle(
-                  color: azulActiva,
+                style: TextStyle(
+                  color: verdeExito(context),
                   fontWeight: FontWeight.bold,
                 ),
                 textAlign: TextAlign.center,
@@ -2443,9 +2444,12 @@ class _PantallaConductoresState extends State<PantallaConductores> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.only(top: 4),
-                    child: Icon(Icons.person_outline, color: azulActiva),
+                    child: Icon(
+                      Icons.person_outline,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
                   ),
                   const SizedBox(width: 16),
                   Expanded(
@@ -2673,7 +2677,11 @@ class _PantallaRegistroEmpresaState extends State<PantallaRegistroEmpresa> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Icon(Icons.business_outlined, size: 72, color: azulActiva),
+        Icon(
+          Icons.business_outlined,
+          size: 72,
+          color: Theme.of(context).colorScheme.primary,
+        ),
         const SizedBox(height: 24),
         _EmpresaVinculadaCard(empresa: _empresaGuardada!),
         const SizedBox(height: 16),
@@ -2701,7 +2709,11 @@ class _PantallaRegistroEmpresaState extends State<PantallaRegistroEmpresa> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Icon(Icons.business_outlined, size: 72, color: azulActiva),
+          Icon(
+            Icons.business_outlined,
+            size: 72,
+            color: Theme.of(context).colorScheme.primary,
+          ),
           const SizedBox(height: 24),
           Text(
             esEdicion ? 'Editar empresa' : 'Datos de la empresa',
@@ -2762,8 +2774,8 @@ class _PantallaRegistroEmpresaState extends State<PantallaRegistroEmpresa> {
               padding: const EdgeInsets.only(bottom: 12),
               child: Text(
                 _mensajeExito!,
-                style: const TextStyle(
-                  color: azulActiva,
+                style: TextStyle(
+                  color: verdeExito(context),
                   fontWeight: FontWeight.bold,
                 ),
                 textAlign: TextAlign.center,
@@ -4186,7 +4198,7 @@ class _PantallaRutaAsignadaState extends State<PantallaRutaAsignada> {
                               icon: const Icon(Icons.check),
                               label: const Text('Entregado'),
                               style: FilledButton.styleFrom(
-                                backgroundColor: azulActivaMedio,
+                                backgroundColor: Colors.green[700],
                                 foregroundColor: Colors.white,
                                 visualDensity: VisualDensity.compact,
                               ),
@@ -4271,7 +4283,11 @@ class PantallaPerfilLegacy extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Icon(Icons.account_circle, size: 96, color: azulActivaMedio),
+                  Icon(
+                    Icons.account_circle,
+                    size: 96,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
                   const SizedBox(height: 24),
                   _DatoPerfil(
                     icono: Icons.person_outline,
@@ -4340,7 +4356,7 @@ class _DatoPerfil extends StatelessWidget {
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       child: ListTile(
-        leading: Icon(icono, color: azulActiva),
+        leading: Icon(icono, color: Theme.of(context).colorScheme.primary),
         title: Text(etiqueta),
         subtitle: Text(valor),
       ),
@@ -4535,7 +4551,11 @@ class _PantallaCambioContrasenaObligatorioState
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Icon(Icons.lock_reset, size: 72, color: azulActiva),
+                  Icon(
+                    Icons.lock_reset,
+                    size: 72,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
                   const SizedBox(height: 24),
                   const Text(
                     'Debes cambiar tu contraseña antes de continuar.',
@@ -4754,7 +4774,11 @@ class _PantallaLoginState extends State<PantallaLogin> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Icon(Icons.local_shipping, size: 80, color: azulActiva),
+                  Icon(
+                    Icons.local_shipping,
+                    size: 80,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
                   const SizedBox(height: 32),
                   TextFormField(
                     decoration: InputDecoration(
@@ -4834,9 +4858,12 @@ class _PantallaLoginState extends State<PantallaLogin> {
                   const SizedBox(height: 16),
                   TextButton(
                     onPressed: _abrirCrearContrasena,
-                    child: const Text(
+                    child: Text(
                       '¿Olvidaste tu contraseña? Crear nueva contraseña',
-                      style: TextStyle(color: azulActiva, fontSize: 14),
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.primary,
+                        fontSize: 14,
+                      ),
                       textAlign: TextAlign.center,
                     ),
                   ),
@@ -4964,7 +4991,11 @@ class _PantallaCrearContrasenaState extends State<PantallaCrearContrasena> {
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Icon(Icons.lock_reset, size: 80, color: azulActiva),
+          Icon(
+            Icons.lock_reset,
+            size: 80,
+            color: Theme.of(context).colorScheme.primary,
+          ),
           const SizedBox(height: 24),
           const Text(
             'Crear contraseña',
@@ -5035,7 +5066,11 @@ class _PantallaCrearContrasenaState extends State<PantallaCrearContrasena> {
       mainAxisAlignment: MainAxisAlignment.center,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Icon(Icons.mark_email_read_outlined, size: 90, color: azulActiva),
+        Icon(
+          Icons.mark_email_read_outlined,
+          size: 90,
+          color: verdeExito(context),
+        ),
         const SizedBox(height: 24),
         const Text(
           '¡Enlace enviado!',
@@ -5201,7 +5236,11 @@ class _PantallaRegistroState extends State<PantallaRegistro> {
         key: const ValueKey('personal-step'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Icon(Icons.person_add_alt_1, size: 56, color: azulActiva),
+          Icon(
+            Icons.person_add_alt_1,
+            size: 56,
+            color: Theme.of(context).colorScheme.primary,
+          ),
           const SizedBox(height: 16),
           const Text(
             'Información personal',
@@ -5281,7 +5320,11 @@ class _PantallaRegistroState extends State<PantallaRegistro> {
         key: const ValueKey('address-step'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Icon(Icons.home_work_outlined, size: 72, color: azulActiva),
+          Icon(
+            Icons.home_work_outlined,
+            size: 72,
+            color: Theme.of(context).colorScheme.primary,
+          ),
           const SizedBox(height: 24),
           const Text(
             'Dirección',

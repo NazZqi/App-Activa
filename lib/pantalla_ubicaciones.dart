@@ -34,6 +34,9 @@ typedef _Repartidor = ({String correo, String nombre, Ubicacion? ubicacion});
 class _PantallaUbicacionesState extends State<PantallaUbicaciones> {
   List<_Repartidor> _repartidores = const [];
 
+  /// La lista casi no cambia: se relee solo con el boton de actualizar.
+  List<Map<String, String>> _vendedores = const [];
+
   /// Solo cambia al aparecer alguien o al elegirlo, para no mover el mapa
   /// mientras se mira.
   List<LatLng> _encuadre = const [];
@@ -56,20 +59,26 @@ class _PantallaUbicacionesState extends State<PantallaUbicaciones> {
     super.dispose();
   }
 
-  Future<void> _cargar() async {
+  Future<void> _cargar({bool releerLista = false}) async {
     if (_consultando) return;
     _consultando = true;
     try {
-      final lista = <_Repartidor>[];
-      for (final vendedor in await widget.cargarVendedores()) {
+      if (releerLista || _vendedores.isEmpty) {
+        _vendedores = await widget.cargarVendedores();
+      }
+      final nombres = <String, String>{};
+      for (final vendedor in _vendedores) {
         final correo = vendedor['correo']?.toLowerCase().trim() ?? '';
         if (correo.isEmpty) continue;
-        lista.add((
-          correo: correo,
-          nombre: vendedor['nombre'] ?? correo,
-          ubicacion: await widget.repositorio.ubicacion(correo),
-        ));
+        nombres[correo] = vendedor['nombre'] ?? correo;
       }
+      final ubicaciones = await widget.repositorio.ubicaciones([
+        ...nombres.keys,
+      ]);
+      final lista = <_Repartidor>[
+        for (final MapEntry(key: correo, value: nombre) in nombres.entries)
+          (correo: correo, nombre: nombre, ubicacion: ubicaciones[correo]),
+      ];
       if (!mounted) return;
       final ubicados = [
         for (final r in lista)
@@ -123,7 +132,7 @@ class _PantallaUbicacionesState extends State<PantallaUbicaciones> {
         actions: [
           IconButton(
             tooltip: 'Actualizar',
-            onPressed: _cargar,
+            onPressed: () => _cargar(releerLista: true),
             icon: const Icon(Icons.refresh),
           ),
           ...?widget.actions,
@@ -169,9 +178,10 @@ class _PantallaUbicacionesState extends State<PantallaUbicaciones> {
                           ListTile(
                             leading: Icon(
                               Icons.local_shipping,
-                              color: r.ubicacion == null
-                                  ? Colors.grey
-                                  : _color(r.ubicacion!),
+                              color:
+                                  r.ubicacion?.reciente(DateTime.now()) == true
+                                  ? Theme.of(context).colorScheme.primary
+                                  : Colors.grey,
                             ),
                             title: Text(r.nombre),
                             subtitle: Text(_hace(r.ubicacion)),

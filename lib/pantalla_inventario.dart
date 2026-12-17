@@ -1702,7 +1702,9 @@ class _ProductoInventarioCard extends StatelessWidget {
                   height: 52,
                   padding: const EdgeInsets.all(6),
                   decoration: BoxDecoration(
-                    color: Colors.green.withValues(alpha: 0.12),
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.primary.withValues(alpha: 0.12),
                     shape: BoxShape.circle,
                   ),
                   child: Image.asset(
@@ -1712,7 +1714,7 @@ class _ProductoInventarioCard extends StatelessWidget {
                     errorBuilder: (context, error, stackTrace) {
                       return Icon(
                         Icons.inventory_2_outlined,
-                        color: azulActiva,
+                        color: Theme.of(context).colorScheme.primary,
                       );
                     },
                   ),

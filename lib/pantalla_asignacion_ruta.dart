@@ -124,7 +124,7 @@ class _RutaHistorialCard extends StatelessWidget {
               children: [
                 CircleAvatar(
                   backgroundColor: Colors.green.withValues(alpha: 0.12),
-                  foregroundColor: azulActiva,
+                  foregroundColor: verdeExito(context),
                   child: const Icon(Icons.route_outlined),
                 ),
                 const SizedBox(width: 10),
@@ -149,7 +149,7 @@ class _RutaHistorialCard extends StatelessWidget {
                   visualDensity: VisualDensity.compact,
                   backgroundColor: Colors.green.withValues(alpha: 0.12),
                   labelStyle: TextStyle(
-                    color: azulActiva,
+                    color: verdeExito(context),
                     fontWeight: FontWeight.w700,
                   ),
                 ),

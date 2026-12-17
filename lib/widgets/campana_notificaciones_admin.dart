@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../models/notificacion_interna.dart';
 import '../services/app_settings_service.dart';
 import '../services/notificaciones_service.dart';
-import '../colores.dart';
 
 class CampanaNotificacionesAdmin extends StatefulWidget {
   const CampanaNotificacionesAdmin({super.key});
@@ -129,7 +128,10 @@ class _EncabezadoNotificaciones extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Icon(Icons.notifications_active_outlined, color: azulActiva),
+        Icon(
+          Icons.notifications_active_outlined,
+          color: Theme.of(context).colorScheme.primary,
+        ),
         const SizedBox(width: 8),
         const Expanded(
           child: Text(
@@ -140,13 +142,15 @@ class _EncabezadoNotificaciones extends StatelessWidget {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(
-            color: Colors.green.withValues(alpha: 0.12),
+            color: Theme.of(
+              context,
+            ).colorScheme.primary.withValues(alpha: 0.12),
             borderRadius: BorderRadius.circular(12),
           ),
           child: Text(
             '$noLeidas no leidas',
             style: TextStyle(
-              color: azulActiva,
+              color: Theme.of(context).colorScheme.primary,
               fontSize: 12,
               fontWeight: FontWeight.w700,
             ),
@@ -177,8 +181,10 @@ class _ItemNotificacion extends StatelessWidget {
             radius: 18,
             backgroundColor: notificacion.leida
                 ? Colors.grey.withValues(alpha: 0.12)
-                : Colors.green.withValues(alpha: 0.12),
-            foregroundColor: notificacion.leida ? Colors.grey[700] : azulActiva,
+                : Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
+            foregroundColor: notificacion.leida
+                ? Colors.grey[700]
+                : Theme.of(context).colorScheme.primary,
             child: Icon(
               notificacion.leida
                   ? Icons.mark_email_read_outlined
@@ -220,7 +226,7 @@ class _ItemNotificacion extends StatelessWidget {
                   TextButton(
                     onPressed: onMarcarComoLeida,
                     style: TextButton.styleFrom(
-                      foregroundColor: azulActiva,
+                      foregroundColor: Theme.of(context).colorScheme.primary,
                       padding: EdgeInsets.zero,
                       minimumSize: const Size(0, 24),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,

@@ -587,6 +587,36 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('un fallo al releer no borra los repartidores', (tester) async {
+    var lecturas = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PantallaUbicaciones(
+          repositorio: MemoriaPedidosRepository([]),
+          cargarVendedores: () async {
+            if (++lecturas > 1) throw Exception('sin conexion');
+            return [
+              {'correo': _email, 'nombre': 'Ana'},
+            ];
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // El refresco automatico no relee la lista.
+    await tester.pump(const Duration(seconds: 31));
+    await tester.pumpAndSettle();
+    expect(lecturas, 1);
+
+    await tester.tap(find.byTooltip('Actualizar'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Ana'), findsOneWidget);
+    expect(find.text('No se pudieron cargar las ubicaciones.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   test('lee la lista pegada desde Excel y avisa las filas incompletas', () {
     final lectura = leerClientes(
       'Nombre\tDirección\tComuna\tTeléfono\r\n'

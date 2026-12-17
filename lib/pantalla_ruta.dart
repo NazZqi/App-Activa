@@ -631,7 +631,7 @@ class _PantallaRutaState extends State<PantallaRuta> {
               top: 16,
               right: 12,
               child: Card(
-                color: azulActivaMedio,
+                color: Colors.green[700],
                 elevation: 6,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(12),
@@ -959,7 +959,7 @@ class _PantallaRutaState extends State<PantallaRuta> {
                         const Divider(height: 12),
                         _FilaResumen(
                           icono: Icons.directions_car,
-                          color: azulActiva,
+                          color: Theme.of(context).colorScheme.primary,
                           etiqueta: 'Distancia:',
                           valor: _distanciaTotal,
                         ),

@@ -190,7 +190,7 @@ class _PantallaPerfilState extends State<PantallaPerfil> {
                           Icon(
                             Icons.account_circle,
                             size: 96,
-                            color: azulActivaMedio,
+                            color: Theme.of(context).colorScheme.primary,
                           ),
                           const SizedBox(height: 24),
                           if (_editando)
@@ -215,8 +215,8 @@ class _PantallaPerfilState extends State<PantallaPerfil> {
                               padding: const EdgeInsets.only(bottom: 12),
                               child: Text(
                                 _mensajeExito!,
-                                style: const TextStyle(
-                                  color: azulActiva,
+                                style: TextStyle(
+                                  color: verdeExito(context),
                                   fontWeight: FontWeight.bold,
                                 ),
                                 textAlign: TextAlign.center,
@@ -465,7 +465,7 @@ class _DatoPerfil extends StatelessWidget {
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       child: ListTile(
-        leading: Icon(icono, color: azulActiva),
+        leading: Icon(icono, color: Theme.of(context).colorScheme.primary),
         title: Text(etiqueta),
         subtitle: Text(valor),
         trailing: onEditar == null
