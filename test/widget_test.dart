@@ -1,9 +1,38 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ruteando_app/main.dart';
+import 'package:ruteando_app/services/supabase_auth_service.dart';
+import 'package:ruteando_app/services/supabase_rest_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'falso_supabase.dart';
+
+/// Crear la cuenta de un repartidor pide una sesion de administrador real; aqui
+/// solo se anota el correo.
+class _AuthFalso extends SupabaseAuthService {
+  final correosCreados = <String>[];
+
+  @override
+  Future<SupabaseAuthUser> createConfirmedUser({
+    required String email,
+    required String password,
+    String? name,
+  }) async {
+    correosCreados.add(email);
+    return SupabaseAuthUser(id: 'uid-$email', email: email);
+  }
+}
+
+/// La empresa y sus repartidores viven en Supabase: cada prueba trabaja contra
+/// uno en memoria, con las filas que necesita.
+FalsoSupabase _supabase([
+  Map<String, List<Map<String, dynamic>>> tablas = const {},
+]) {
+  final falso = FalsoSupabase(tablas);
+  final anterior = falso.instalar();
+  addTearDown(() => supabaseRest = anterior);
+  return falso;
+}
 
 void main() {
   testWidgets('muestra el flujo de registro en dos pasos', (
@@ -31,8 +60,8 @@ void main() {
       find.byType(TextFormField).at(1),
       'fran@example.com',
     );
-    await tester.enterText(find.byType(TextFormField).at(2), '123456');
-    await tester.enterText(find.byType(TextFormField).at(3), '123456');
+    await tester.enterText(find.byType(TextFormField).at(2), 'Clave1234');
+    await tester.enterText(find.byType(TextFormField).at(3), 'Clave1234');
     await tester.tap(find.text('Siguiente'));
     await tester.pumpAndSettle();
 
@@ -50,6 +79,7 @@ void main() {
     WidgetTester tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
+    final supabase = _supabase();
 
     await tester.pumpWidget(const MaterialApp(home: PantallaRegistroEmpresa()));
     await tester.pumpAndSettle();
@@ -67,7 +97,9 @@ void main() {
       find.text('Debe completar todos los campos obligatorios.'),
       findsOneWidget,
     );
-    expect(find.text('Campo obligatorio'), findsNWidgets(4));
+    // Nombre, RUT y correo; el teléfono avisa que faltan sus 8 dígitos.
+    expect(find.text('Campo obligatorio'), findsNWidgets(3));
+    expect(find.text('Ingresa 8 digitos despues de +569'), findsOneWidget);
 
     await tester.enterText(find.byType(TextFormField).at(0), 'Ruteando SpA');
     await tester.enterText(find.byType(TextFormField).at(1), '761234567');
@@ -96,6 +128,7 @@ void main() {
     expect(find.text('Empresa vinculada'), findsOneWidget);
     expect(find.text('Ruteando SpA'), findsOneWidget);
     expect(find.text('76.123.456-7'), findsOneWidget);
+    expect(supabase.filas('empresas').single['nombre'], 'Ruteando SpA');
     expect(find.text('Editar informacion'), findsOneWidget);
     expect(find.text('Nombre de empresa'), findsNothing);
     expect(
@@ -107,13 +140,17 @@ void main() {
   testWidgets('muestra una empresa vinculada existente', (
     WidgetTester tester,
   ) async {
-    SharedPreferences.setMockInitialValues({
-      'empresa_vinculada_usuario_local': jsonEncode({
-        'nombre': 'Empresa Existente SpA',
-        'rut': '77.777.777-7',
-        'correo': 'contacto@existente.cl',
-        'telefono': '+56977777777',
-      }),
+    SharedPreferences.setMockInitialValues({});
+    _supabase({
+      'empresas': [
+        {
+          'id': '77.777.777-7',
+          'nombre': 'Empresa Existente SpA',
+          'rut': '77.777.777-7',
+          'correo': 'contacto@existente.cl',
+          'telefono': '+56977777777',
+        },
+      ],
     });
 
     await tester.pumpWidget(const MaterialApp(home: PantallaRegistroEmpresa()));
@@ -153,13 +190,21 @@ void main() {
   testWidgets('registra multiples repartidores asociados a la empresa', (
     WidgetTester tester,
   ) async {
-    SharedPreferences.setMockInitialValues({
-      'empresa_vinculada_usuario_local': jsonEncode({
-        'nombre': 'Empresa Repartidores SpA',
-        'rut': '76.111.222-3',
-        'correo': 'contacto@repartidores.cl',
-        'telefono': '+56911112222',
-      }),
+    SharedPreferences.setMockInitialValues({});
+    final auth = _AuthFalso();
+    final authAnterior = supabaseAuth;
+    supabaseAuth = auth;
+    addTearDown(() => supabaseAuth = authAnterior);
+    _supabase({
+      'empresas': [
+        {
+          'id': '76.111.222-3',
+          'nombre': 'Empresa Repartidores SpA',
+          'rut': '76.111.222-3',
+          'correo': 'contacto@repartidores.cl',
+          'telefono': '+56911112222',
+        },
+      ],
     });
 
     await tester.pumpWidget(const MaterialApp(home: PantallaConductores()));
@@ -176,7 +221,8 @@ void main() {
       find.text('Debe completar todos los campos obligatorios.'),
       findsOneWidget,
     );
-    expect(find.text('Campo obligatorio'), findsNWidgets(4));
+    expect(find.text('Campo obligatorio'), findsNWidgets(3));
+    expect(find.text('Ingresa 8 digitos despues de +569'), findsOneWidget);
 
     await tester.enterText(find.byType(TextFormField).at(0), 'Juan Perez');
     await tester.enterText(find.byType(TextFormField).at(1), '111111111');
