@@ -395,8 +395,8 @@ class _PantallaPedidosAdminState extends State<PantallaPedidosAdmin> {
             tabAlignment: TabAlignment.start,
             tabs: [
               const Tab(text: 'En ruta'),
-              Tab(text: 'No entregados (${noEntregados.length})'),
-              Tab(text: 'Por cobrar (${porCobrar.length})'),
+              Tab(text: 'Entregas fallidas (${noEntregados.length})'),
+              Tab(text: 'Fiado por cobrar (${porCobrar.length})'),
               Tab(text: 'Boletas (${boletas.length})'),
               Tab(text: 'Facturas (${facturas.length})'),
             ],
@@ -453,9 +453,33 @@ class _PantallaPedidosAdminState extends State<PantallaPedidosAdmin> {
     ),
   );
 
+  Widget _vacio(String titulo, String ayuda) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(titulo, textAlign: TextAlign.center),
+            const SizedBox(height: 8),
+            Text(
+              ayuda,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _listaNoEntregados(List<Pedido> pedidos) {
     if (pedidos.isEmpty) {
-      return const Center(child: Text('No hay pedidos sin entregar.'));
+      return _vacio(
+        'No hay entregas fallidas.',
+        'Aquí aparecen los pedidos que el vendedor marcó como '
+            '«No entregado». Los pendientes están en En ruta.',
+      );
     }
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
@@ -498,7 +522,11 @@ class _PantallaPedidosAdminState extends State<PantallaPedidosAdmin> {
 
   Widget _listaPorCobrar(List<Pedido> pedidos) {
     if (pedidos.isEmpty) {
-      return const Center(child: Text('No hay ventas por cobrar.'));
+      return _vacio(
+        'No hay ventas fiadas por cobrar.',
+        'Aquí aparecen las ventas cerradas con pago «Por cobrar» hasta que '
+            'las marques como cobradas.',
+      );
     }
     final total = pedidos.fold(0, (suma, p) => suma + p.cierre!.precio);
     return ListView(
