@@ -6,11 +6,31 @@ import 'package:url_launcher/url_launcher.dart';
 import 'location_service.dart' if (dart.library.js) 'location_service_web.dart';
 import 'models/cliente.dart';
 import 'models/pedido.dart';
-import 'pantalla_mapa_vendedor.dart';
 import 'services/pedidos_service.dart';
 import 'widgets/completar_pedido.dart';
 import 'widgets/formulario_pedido.dart';
 import 'colores.dart';
+
+/// Paradas que Google Maps acepta en un enlace: 9 intermedias y el destino.
+const maximoParadasGoogleMaps = 10;
+
+/// Enlace que abre Google Maps con la ruta del vendedor, saliendo de donde
+/// esta el telefono y pasando por [ruta] en su orden. [fuera] cuenta los
+/// pedidos que no caben en un enlace.
+({Uri enlace, int fuera}) enlaceRutaGoogleMaps(List<Pedido> ruta) {
+  final enviados = ruta.take(maximoParadasGoogleMaps).map(direccionParada);
+  final paradas = enviados.toList();
+  return (
+    enlace: Uri.https('www.google.com', '/maps/dir/', {
+      'api': '1',
+      'destination': paradas.last,
+      if (paradas.length > 1)
+        'waypoints': paradas.sublist(0, paradas.length - 1).join('|'),
+      'travelmode': 'driving',
+    }),
+    fuera: ruta.length - paradas.length,
+  );
+}
 
 /// Pantalla principal del vendedor: la ruta de hoy, ordenable, con prioridad,
 /// cierre de venta y alta de pedidos.
@@ -125,16 +145,15 @@ class _PantallaVendedorState extends State<PantallaVendedor> {
     }
   }
 
-  void _verMapa() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => PantallaMapaVendedor(
-          repositorio: widget.repositorio,
-          vendedorEmail: widget.vendedorEmail,
-          ubicar: widget.ubicar,
-        ),
-      ),
-    );
+  Future<void> _abrirEnGoogleMaps() async {
+    final ruta = enlaceRutaGoogleMaps(_ruta);
+    if (ruta.fuera > 0) {
+      _avisar(
+        'Se enviaron ${_ruta.length - ruta.fuera} de ${_ruta.length} '
+        'pedidos. Al completar estos, vuelve a tocar el boton para el resto.',
+      );
+    }
+    await _abrir(ruta.enlace);
   }
 
   void _avisar(String mensaje) {
@@ -314,9 +333,9 @@ class _PantallaVendedorState extends State<PantallaVendedor> {
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
             child: FilledButton.icon(
-              onPressed: _verMapa,
-              icon: const Icon(Icons.map, size: 28),
-              label: const Text('Ver mi ruta en el mapa'),
+              onPressed: _abrirEnGoogleMaps,
+              icon: const Icon(Icons.navigation, size: 28),
+              label: const Text('Abrir ruta en Google Maps'),
               style: FilledButton.styleFrom(
                 minimumSize: const Size.fromHeight(52),
               ),

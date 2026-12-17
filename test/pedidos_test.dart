@@ -9,7 +9,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ruteando_app/models/cliente.dart';
 import 'package:ruteando_app/location_service.dart';
 import 'package:ruteando_app/models/pedido.dart';
-import 'package:ruteando_app/pantalla_mapa_vendedor.dart';
 import 'package:ruteando_app/pantalla_ruta.dart';
 import 'package:ruteando_app/pantalla_ubicaciones.dart';
 import 'package:ruteando_app/widgets/mapa_rutas.dart';
@@ -503,66 +502,39 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('el vendedor ve su ruta en el mapa', (tester) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        home: PantallaMapaVendedor(
-          repositorio: MemoriaPedidosRepository([_pedido('a', 0)]),
-          vendedorEmail: _email,
-          ubicar: () async =>
-              const UbicacionActual(latitude: -33.1, longitude: -71.5),
-          rutas: _rutasFalsas([
-            [0, 1],
-            [1, 0],
-          ]),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
+  test('el enlace de Google Maps sigue el orden y respeta el tope', () {
+    final ruta = [for (var i = 0; i < 12; i++) _pedido('p$i', i)];
 
-    expect(find.textContaining('Desde donde estas.'), findsOneWidget);
-    expect(find.byType(ListTile), findsOneWidget);
+    final enlace = enlaceRutaGoogleMaps(ruta);
+
+    expect(enlace.fuera, 2);
+    expect(enlace.enlace.host, 'www.google.com');
+    expect(enlace.enlace.path, '/maps/dir/');
+    final datos = enlace.enlace.queryParameters;
+    expect(datos['api'], '1');
+    expect(datos.containsKey('origin'), isFalse);
+    expect(datos['destination'], 'Calle p9, Viña del Mar, Chile');
+    final intermedias = datos['waypoints']!.split('|');
+    expect(intermedias, [
+      for (var i = 0; i < 9; i++) 'Calle p$i, Viña del Mar, Chile',
+    ]);
   });
 
-  test('una direccion que no existe no bota el resto de la ruta', () async {
-    final rutas = RutasOsm(
-      pausaBusqueda: Duration.zero,
-      cliente: MockClient((request) async {
-        if (request.url.path.contains('search')) {
-          final falla = request.url.queryParameters['q'] == 'mala';
-          return http.Response(
-            falla ? '[]' : '[{"lat":"-33","lon":"-71"}]',
-            200,
-          );
-        }
-        return http.Response(
-          jsonEncode({
-            'code': 'Ok',
-            'routes': [
-              {
-                'distance': 1,
-                'duration': 1,
-                'geometry': {
-                  'coordinates': [
-                    [-71, -33],
-                  ],
-                },
-              },
-            ],
-          }),
-          200,
-        );
-      }),
-    );
+  test('con una sola parada el enlace no lleva paradas intermedias', () {
+    final enlace = enlaceRutaGoogleMaps([_pedido('a', 0)]);
 
-    final ruta = await rutas.calcular(
-      origen: '-33,-71',
-      paradas: ['mala', 'buena'],
-      optimizar: false,
-      omitirNoEncontradas: true,
-    );
+    expect(enlace.fuera, 0);
+    expect(enlace.enlace.queryParameters.containsKey('waypoints'), isFalse);
+  });
 
-    expect(ruta.orden, [1]);
+  testWidgets('el vendedor exporta la ruta a Google Maps y no ve mapa propio', (
+    tester,
+  ) async {
+    await _abrir(tester, MemoriaPedidosRepository([_pedido('a', 0)]));
+
+    expect(find.text('Abrir ruta en Google Maps'), findsOneWidget);
+    expect(find.text('Ver mi ruta en el mapa'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('el admin ve donde esta cada repartidor', (tester) async {
