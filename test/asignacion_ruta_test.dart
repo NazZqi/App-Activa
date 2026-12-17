@@ -20,7 +20,7 @@ const _empresa = 'empresa_vinculada_usuario_local';
 
 void main() {
   testWidgets(
-    'PantallaRuta muestra boton de Asignar ruta y valida la generacion',
+    'PantallaRuta ya no asigna rutas guardadas y muestra sus paradas',
     (WidgetTester tester) async {
       _supabase({
         'conductores_empresas': [
@@ -40,25 +40,11 @@ void main() {
         ],
       });
 
-      await tester.pumpWidget(
-        MaterialApp(
-          routes: {
-            '/asignacion-rutas': (context) => const PantallaAsignacionRuta(),
-          },
-          home: const PantallaRuta(),
-        ),
-      );
+      await tester.pumpWidget(const MaterialApp(home: PantallaRuta()));
       await tester.pumpAndSettle();
 
-      // El botón Asignar ruta debe estar deshabilitado al inicio porque no hay ruta generada
-      final outlinedButtonFinder = find.widgetWithText(
-        OutlinedButton,
-        'Asignar ruta',
-      );
-      expect(outlinedButtonFinder, findsOneWidget);
-
-      final OutlinedButton button = tester.widget(outlinedButtonFinder);
-      expect(button.onPressed, isNull);
+      // Los pedidos se siguen desde Pedidos; Rutas solo ordena.
+      expect(find.text('Asignar ruta'), findsNothing);
       expect(find.text('Paradas (1)'), findsOneWidget);
 
       await tester.tap(find.text('Paradas (1)'));

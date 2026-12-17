@@ -50,8 +50,6 @@ class _PantallaRutaState extends State<PantallaRuta> {
     'Menor consumo de combustible',
   ];
 
-  String? _ultimoOrigen;
-  List<String> _ultimasParadasOrdenadas = [];
   String? _ultimaDistancia;
   String? _ultimoTiempo;
 
@@ -280,8 +278,6 @@ class _PantallaRutaState extends State<PantallaRuta> {
       // La ruta dibujada ya no corresponde a estas paradas.
       _puntosRuta = const [];
       _marcadores = const [];
-      _ultimoOrigen = null;
-      _ultimasParadasOrdenadas = [];
       _pedidosOrdenados = [];
       _entradaGenerada = null;
       _distanciaTotal = 'Sin ruta';
@@ -415,8 +411,6 @@ class _PantallaRutaState extends State<PantallaRuta> {
       final estimacion = _calcularEstimacion(ruta);
 
       setState(() {
-        _ultimoOrigen = origen;
-        _ultimasParadasOrdenadas = [for (final p in enOrden) p.texto];
         _pedidosOrdenados = [for (final p in enOrden) ?_pedidoDeParada[p.id]];
         _entradaGenerada = entrada;
         _ultimaDistancia =
@@ -930,32 +924,6 @@ class _PantallaRutaState extends State<PantallaRuta> {
                             ),
                           ),
                         ),
-                        // La demo no tiene repartidores registrados.
-                        if (!widget.demo) ...[
-                          const SizedBox(height: 8),
-                          SizedBox(
-                            width: double.infinity,
-                            child: OutlinedButton.icon(
-                              onPressed: (_cargando || _puntosRuta.isEmpty)
-                                  ? null
-                                  : () => _mostrarDialogoAsignacion(context),
-                              icon: const Icon(Icons.assignment_ind, size: 18),
-                              label: const Text(
-                                'Asignar ruta',
-                                style: TextStyle(fontSize: 13),
-                              ),
-                              style: OutlinedButton.styleFrom(
-                                minimumSize: const Size.fromHeight(36),
-                                foregroundColor: Colors.blue[700],
-                                side: BorderSide(
-                                  color: _puntosRuta.isEmpty
-                                      ? Colors.grey.shade300
-                                      : Colors.blue.shade700,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
                         const Divider(height: 12),
                         _FilaResumen(
                           icono: Icons.directions_car,
@@ -987,259 +955,6 @@ class _PantallaRutaState extends State<PantallaRuta> {
         ],
       ),
     );
-  }
-
-  Future<void> _mostrarDialogoAsignacion(BuildContext context) async {
-    if (_puntosRuta.isEmpty ||
-        _ultimoOrigen == null ||
-        _ultimasParadasOrdenadas.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Debe generar una ruta optimizada antes de asignarla.'),
-          backgroundColor: Colors.red,
-        ),
-      );
-      return;
-    }
-
-    setState(() {
-      _cargando = true;
-      _estado = 'Cargando conductores...';
-    });
-
-    final repartidores = await cargarRepartidoresAsignables();
-    final asignacionesActivas = await cargarAsignacionesGlobales();
-    final emailsOcupados = asignacionesActivas
-        .map(
-          (asignacion) =>
-              asignacion['repartidorEmail']?.toString().toLowerCase().trim(),
-        )
-        .whereType<String>()
-        .toSet();
-    final conductores = repartidores.where((repartidor) {
-      final email = repartidor['correo']?.toLowerCase().trim() ?? '';
-      return email.isNotEmpty && !emailsOcupados.contains(email);
-    }).toList();
-
-    setState(() {
-      _cargando = false;
-      _estado = 'Conductores cargados.';
-    });
-
-    if (!context.mounted) return;
-
-    if (conductores.isEmpty) {
-      showDialog<void>(
-        context: context,
-        builder: (dialogContext) {
-          return AlertDialog(
-            title: const Text('Sin repartidores'),
-            content: const Text(
-              'No tienes repartidores registrados en tu empresa. '
-              'Registra repartidores antes de asignar una ruta.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(),
-                child: const Text('Cerrar'),
-              ),
-              FilledButton(
-                onPressed: () {
-                  Navigator.of(dialogContext).pop();
-                  Navigator.of(context).pushReplacementNamed('/repartidores');
-                },
-                child: const Text('Registrar Repartidores'),
-              ),
-            ],
-          );
-        },
-      );
-      return;
-    }
-
-    Map<String, String>? conductorSeleccionado = conductores.first;
-
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              title: const Text('Asignar Ruta Optimizada'),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Selecciona un repartidor disponible:',
-                    style: TextStyle(fontWeight: FontWeight.w500),
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<Map<String, String>>(
-                    initialValue: conductorSeleccionado,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Repartidor',
-                      isDense: true,
-                    ),
-                    items: conductores.map((c) {
-                      return DropdownMenuItem<Map<String, String>>(
-                        value: c,
-                        child: Text('${c['nombre']} (${c['correo']})'),
-                      );
-                    }).toList(),
-                    onChanged: (val) {
-                      if (val != null) {
-                        setDialogState(() {
-                          conductorSeleccionado = val;
-                        });
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Resumen de la ruta:',
-                    style: TextStyle(fontWeight: FontWeight.w500),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '• Origen: $_ultimoOrigen',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  Text('• Paradas: ${_ultimasParadasOrdenadas.length}'),
-                  Text('• Distancia: $_ultimaDistancia'),
-                  Text('• Tiempo estimado: $_ultimoTiempo'),
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialogContext).pop(),
-                  child: const Text('Cancelar'),
-                ),
-                FilledButton(
-                  onPressed: () async {
-                    Navigator.of(dialogContext).pop();
-                    await _confirmarAsignacion(context, conductorSeleccionado!);
-                  },
-                  child: const Text('Asignar'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-  }
-
-  String _mensajeErrorAsignacion(Object error) {
-    final texto = error.toString();
-    if (texto.contains('Supabase') ||
-        texto.contains('Unable to establish connection on channel')) {
-      return 'No se pudo conectar con Supabase. Revisa la conexion, las tablas y permisos de la base de datos.';
-    }
-
-    return texto;
-  }
-
-  Future<void> _confirmarAsignacion(
-    BuildContext context,
-    Map<String, String> conductor,
-  ) async {
-    final email = conductor['correo'] ?? '';
-    final nombre = conductor['nombre'] ?? '';
-
-    if (!esConductorRepartidor(conductor)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Solo puedes asignar rutas a usuarios repartidores.'),
-          backgroundColor: Colors.red,
-        ),
-      );
-      return;
-    }
-
-    if (email.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('El conductor seleccionado no tiene correo válido.'),
-          backgroundColor: Colors.red,
-        ),
-      );
-      return;
-    }
-
-    setState(() {
-      _cargando = true;
-      _estado = 'Guardando asignación...';
-    });
-
-    try {
-      final asignacionData = {
-        'origen': _ultimoOrigen,
-        'paradas': _ultimasParadasOrdenadas.map((texto) {
-          return {'texto': texto, 'estado': 'Pendiente'};
-        }).toList(),
-        'distancia': _ultimaDistancia,
-        'tiempo': _ultimoTiempo,
-        'criterio': _criterioSeleccionado,
-        'fechaAsignacion': DateTime.now().toIso8601String(),
-        'repartidorEmail': email,
-        'repartidorNombre': nombre,
-      };
-
-      await guardarRutaAsignada(email, asignacionData);
-      await guardarNotificacionRuta(email, {
-        'titulo': 'Nueva ruta asignada',
-        'mensaje': 'Tienes una ruta optimizada pendiente.',
-        'origen': _ultimoOrigen,
-        'paradas': _ultimasParadasOrdenadas.length,
-        'distancia': _ultimaDistancia,
-        'tiempo': _ultimoTiempo,
-        'criterio': _criterioSeleccionado,
-        'rutaDestino': '/mi-ruta',
-        'leida': false,
-        'fechaCreacion': DateTime.now().toIso8601String(),
-      });
-
-      final asignaciones = await cargarAsignacionesGlobales();
-
-      asignaciones.removeWhere((a) => a['repartidorEmail'] == email);
-      asignaciones.add(asignacionData);
-
-      await guardarAsignacionesGlobales(asignaciones);
-
-      setState(() {
-        _cargando = false;
-        _estado = 'Ruta asignada exitosamente.';
-      });
-
-      if (!context.mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Ruta asignada con éxito a $nombre'),
-          backgroundColor: Colors.green,
-        ),
-      );
-
-      Navigator.of(context).pushReplacementNamed('/asignacion-rutas');
-    } catch (e) {
-      final mensaje = _mensajeErrorAsignacion(e);
-      setState(() {
-        _cargando = false;
-        _estado = 'Error al asignar: $mensaje';
-      });
-
-      if (!context.mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Error al guardar la asignación: $mensaje'),
-          backgroundColor: Colors.red,
-        ),
-      );
-    }
   }
 }
 

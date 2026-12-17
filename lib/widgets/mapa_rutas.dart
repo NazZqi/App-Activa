@@ -26,6 +26,7 @@ class MapaRutas extends StatefulWidget {
     this.marcadores = const [],
     this.colorRuta = Colors.blueAccent,
     this.encuadrar,
+    this.lineas = const [],
   });
 
   /// Puntos a dejar a la vista cuando no hay trazado.
@@ -34,6 +35,9 @@ class MapaRutas extends StatefulWidget {
   final List<LatLng> puntos;
   final List<MarcadorMapa> marcadores;
   final Color colorRuta;
+
+  /// Tramos punteados, por ejemplo hacia el siguiente destino.
+  final List<List<LatLng>> lineas;
 
   @override
   State<MapaRutas> createState() => _MapaRutasState();
@@ -99,6 +103,18 @@ class _MapaRutasState extends State<MapaRutas> {
                 color: widget.colorRuta,
                 strokeWidth: 6,
               ),
+            ],
+          ),
+        if (widget.lineas.isNotEmpty)
+          PolylineLayer(
+            polylines: [
+              for (final linea in widget.lineas)
+                Polyline(
+                  points: linea,
+                  color: widget.colorRuta,
+                  strokeWidth: 3,
+                  pattern: StrokePattern.dashed(segments: const [10, 8]),
+                ),
             ],
           ),
         MarkerLayer(

@@ -37,8 +37,28 @@ Pedido _ejemplo(
   fechaCreacion: DateTime.now(),
 );
 
+/// Ya entregado hoy, para que se vea el avance del repartidor.
+Pedido _entregadoHoy() => Pedido(
+  id: 'demo_entregado',
+  vendedorEmail: _email,
+  cliente: 'Panadería La Espiga',
+  direccion: 'Av. Argentina 850',
+  zona: 'Valparaíso',
+  telefono: '+56922223333',
+  bidonesSolicitados: 4,
+  fechaCreacion: DateTime.now(),
+  fechaCompletado: DateTime.now().subtract(const Duration(minutes: 40)),
+  cierre: const CierrePedido(
+    bidones: 4,
+    precio: 10000,
+    documento: DocumentoVenta.boleta,
+    formaPago: FormaPago.efectivo,
+  ),
+);
+
 MemoriaPedidosRepository repositorioDemo() => MemoriaPedidosRepository(
   [
+    _entregadoHoy(),
     _ejemplo(0, 'Almacén Don Luis', 'Av. Pedro Montt 2050', 'Valparaíso', 3),
     _ejemplo(1, 'Oficina Contable', 'Av. Universidad 320', 'Curauma', 5),
     _ejemplo(2, 'Familia Rojas', '1 Norte 461', 'Viña del Mar', 2),
@@ -57,7 +77,7 @@ MemoriaPedidosRepository repositorioDemo() => MemoriaPedidosRepository(
       telefono: '+56944445555',
     ),
   ],
-);
+)..guardarUbicacion(_email, _ubicacionDemo.latitude, _ubicacionDemo.longitude);
 
 Future<List<Map<String, String>>> _vendedores() async => [
   {'correo': _email, 'nombre': _nombre},

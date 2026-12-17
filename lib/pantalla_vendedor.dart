@@ -66,6 +66,7 @@ class _PantallaVendedorState extends State<PantallaVendedor> {
   bool _guardando = false;
   String? _error;
   Timer? _refresco;
+  Timer? _ubicacionPeriodica;
   bool _arrastrando = false;
   bool _abriendoFormulario = false;
   bool _ubicando = false;
@@ -83,14 +84,19 @@ class _PantallaVendedorState extends State<PantallaVendedor> {
     _compartirUbicacion();
     // Asi aparecen los pedidos que envia el admin sin recargar a mano.
     _refresco = Timer.periodic(const Duration(seconds: 30), (_) {
-      _compartirUbicacion();
       if (!_guardando && !_arrastrando) _cargar();
     });
+    // El admin lo sigue casi en vivo mientras esta pantalla este abierta.
+    _ubicacionPeriodica = Timer.periodic(
+      const Duration(seconds: 10),
+      (_) => _compartirUbicacion(),
+    );
   }
 
   @override
   void dispose() {
     _refresco?.cancel();
+    _ubicacionPeriodica?.cancel();
     super.dispose();
   }
 

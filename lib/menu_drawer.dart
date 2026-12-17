@@ -20,10 +20,7 @@ class AppMenuDrawer extends StatelessWidget {
     }
 
     final rol = await cargarRolUsuario();
-    final esRutaAdmin =
-        routeName != '/mis-pedidos' &&
-        routeName != '/mi-ruta' &&
-        routeName != '/estado-entregas';
+    final esRutaAdmin = routeName != '/mis-pedidos';
     if (esRutaAdmin && !puedeAdministrar(rol)) {
       navigator.pushReplacementNamed('/mis-pedidos');
       return;
@@ -103,24 +100,6 @@ class AppMenuDrawer extends StatelessWidget {
                     onTap: () => _abrirRuta(context, '/rutas'),
                   ),
                   _DrawerRouteTile(
-                    icon: Icons.location_searching,
-                    title: '¿Dónde está el repartidor?',
-                    selected: currentRoute == '/ubicaciones',
-                    onTap: () => _abrirRuta(context, '/ubicaciones'),
-                  ),
-                  _DrawerRouteTile(
-                    icon: Icons.assignment_outlined,
-                    title: 'Asignación de pedidos',
-                    selected: currentRoute == '/asignacion-rutas',
-                    onTap: () => _abrirRuta(context, '/asignacion-rutas'),
-                  ),
-                  _DrawerRouteTile(
-                    icon: Icons.monitor_heart_outlined,
-                    title: 'Monitoreo de Entregas',
-                    selected: currentRoute == '/monitoreo-entregas',
-                    onTap: () => _abrirRuta(context, '/monitoreo-entregas'),
-                  ),
-                  _DrawerRouteTile(
                     icon: Icons.people_alt_outlined,
                     title: 'Repartidores',
                     selected: currentRoute == '/repartidores',
@@ -144,18 +123,6 @@ class AppMenuDrawer extends StatelessWidget {
                     title: 'Mis pedidos',
                     selected: currentRoute == '/mis-pedidos',
                     onTap: () => _abrirRuta(context, '/mis-pedidos'),
-                  ),
-                  _DrawerRouteTile(
-                    icon: Icons.route_outlined,
-                    title: 'Mi ruta asignada',
-                    selected: currentRoute == '/mi-ruta',
-                    onTap: () => _abrirRuta(context, '/mi-ruta'),
-                  ),
-                  _DrawerRouteTile(
-                    icon: Icons.fact_check_outlined,
-                    title: 'Estado de entregas',
-                    selected: currentRoute == '/estado-entregas',
-                    onTap: () => _abrirRuta(context, '/estado-entregas'),
                   ),
                 ],
               ],

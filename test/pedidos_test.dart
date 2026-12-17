@@ -10,7 +10,7 @@ import 'package:ruteando_app/models/cliente.dart';
 import 'package:ruteando_app/location_service.dart';
 import 'package:ruteando_app/models/pedido.dart';
 import 'package:ruteando_app/pantalla_ruta.dart';
-import 'package:ruteando_app/pantalla_ubicaciones.dart';
+import 'package:ruteando_app/pantalla_pedidos_admin.dart';
 import 'package:ruteando_app/widgets/mapa_rutas.dart';
 import 'package:ruteando_app/pantalla_vendedor.dart';
 import 'package:ruteando_app/services/pedidos_service.dart';
@@ -29,6 +29,95 @@ Pedido _pedido(String id, int orden) => Pedido(
   orden: orden,
   fechaCreacion: DateTime(2026, 1, 1),
 );
+
+final _ahora = DateTime(2026, 12, 17, 12);
+
+Pedido _entregado(String id, DateTime cuando) => Pedido(
+  id: id,
+  vendedorEmail: _email,
+  cliente: 'Cliente $id',
+  direccion: 'Calle $id',
+  telefono: '+56912345678',
+  zona: 'Viña del Mar',
+  bidonesSolicitados: 2,
+  fechaCreacion: DateTime(2026, 1, 1),
+  fechaCompletado: cuando,
+  cierre: const CierrePedido(
+    bidones: 2,
+    precio: 5000,
+    documento: DocumentoVenta.boleta,
+    formaPago: FormaPago.efectivo,
+  ),
+);
+
+/// Memoria con una ubicacion de la hora que se quiera.
+class _RepositorioConGps extends MemoriaPedidosRepository {
+  _RepositorioConGps(super.iniciales, this.gps);
+
+  final Ubicacion? gps;
+
+  @override
+  Future<Map<String, Ubicacion>> ubicaciones(List<String> correos) async => {
+    if (gps != null && correos.contains(_email)) _email: gps!,
+  };
+}
+
+/// Ana entrego 2 hoy (la ultima, "b", a las 11:30) y le quedan c, d y e.
+/// Hay ademas un pedido de ayer, que solo sale en Completados.
+Future<MemoriaPedidosRepository> _abrirAdmin(
+  WidgetTester tester, {
+  Ubicacion? gps,
+  List<String>? ubicadas,
+  Future<List<Map<String, String>>> Function()? cargarVendedores,
+}) async {
+  tester.view.physicalSize = const Size(1400, 1000);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final repositorio = _RepositorioConGps([
+    _entregado('a', DateTime(2026, 12, 17, 10)),
+    _entregado('b', DateTime(2026, 12, 17, 11, 30)),
+    Pedido(
+      id: 'viejo',
+      vendedorEmail: _email,
+      cliente: 'Cliente viejo',
+      direccion: 'Calle vieja',
+      telefono: '+56912345678',
+      zona: 'Viña del Mar',
+      bidonesSolicitados: 1,
+      fechaCreacion: DateTime(2026, 1, 1),
+      fechaCompletado: DateTime(2026, 12, 16, 18),
+      cierre: const CierrePedido(
+        bidones: 1,
+        precio: 2500,
+        documento: DocumentoVenta.boleta,
+        formaPago: FormaPago.efectivo,
+      ),
+    ),
+    _pedido('c', 0),
+    _pedido('d', 1),
+    _pedido('e', 2),
+  ], gps);
+  await tester.pumpWidget(
+    MaterialApp(
+      home: PantallaPedidosAdmin(
+        repositorio: repositorio,
+        cargarVendedores:
+            cargarVendedores ??
+            () async => [
+              {'correo': _email, 'nombre': 'Ana'},
+              {'correo': 'otro@demo.cl', 'nombre': 'Beto'},
+            ],
+        ubicar: (direccion) async {
+          ubicadas?.add(direccion);
+          return const LatLng(-33.0, -71.0);
+        },
+        ahora: () => _ahora,
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return repositorio;
+}
 
 /// Nominatim y OSRM simulados. [matriz]: origen y paradas, en ese orden.
 RutasOsm _rutasFalsas(List<List<num>> matriz) => RutasOsm(
@@ -537,47 +626,101 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('el admin ve donde esta cada repartidor', (tester) async {
-    final repositorio = MemoriaPedidosRepository([]);
-    await repositorio.guardarUbicacion(_email, -33.1, -71.5);
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: PantallaUbicaciones(
-          repositorio: repositorio,
-          cargarVendedores: () async => [
-            {'correo': _email, 'nombre': 'Ana'},
-            {'correo': 'otro@demo.cl', 'nombre': 'Beto'},
-          ],
+  testWidgets(
+    'el admin ve el avance y el siguiente pedido de cada repartidor',
+    (tester) async {
+      final ubicadas = <String>[];
+      await _abrirAdmin(
+        tester,
+        gps: Ubicacion(
+          lat: -33.1,
+          lng: -71.5,
+          actualizado: _ahora.subtract(const Duration(seconds: 30)),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+        ubicadas: ubicadas,
+      );
 
-    expect(find.text('Visto recien.'), findsOneWidget);
-    expect(find.text('Todavia no comparte su ubicacion.'), findsOneWidget);
+      expect(find.text('Ana'), findsOneWidget);
+      expect(find.text('En vivo, va hacia Calle c'), findsOneWidget);
+      expect(find.text('2 de 5 entregados hoy'), findsOneWidget);
+      expect(find.text('40%'), findsOneWidget);
+      expect(find.text('Siguiente · 2 bidones'), findsOneWidget);
+      expect(find.textContaining('Entregado 11:30'), findsOneWidget);
+      // Con GPS al dia solo se busca el destino.
+      expect(ubicadas, ['Calle c, Viña del Mar, Chile']);
+      // Sin pedidos ni GPS igual aparece en la lista.
+      expect(find.text('Beto'), findsOneWidget);
+      expect(find.text('Sin pedidos ni ubicacion.'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('sin GPS reciente muestra la ubicacion aproximada', (
+    tester,
+  ) async {
+    final ubicadas = <String>[];
+    await _abrirAdmin(
+      tester,
+      gps: Ubicacion(
+        lat: -33.1,
+        lng: -71.5,
+        actualizado: _ahora.subtract(const Duration(hours: 2)),
+      ),
+      ubicadas: ubicadas,
+    );
+
+    expect(
+      find.text(
+        'Aproximado: ultima entrega 11:30 en Calle b, va hacia Calle c',
+      ),
+      findsOneWidget,
+    );
+    expect(ubicadas, containsAll(['Calle b, Viña del Mar, Chile']));
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('un fallo al releer no borra los repartidores', (tester) async {
-    var lecturas = 0;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: PantallaUbicaciones(
-          repositorio: MemoriaPedidosRepository([]),
-          cargarVendedores: () async {
-            if (++lecturas > 1) throw Exception('sin conexion');
-            return [
-              {'correo': _email, 'nombre': 'Ana'},
-            ];
-          },
-        ),
-      ),
-    );
+  testWidgets('el admin borra un pedido pendiente desde la tarjeta', (
+    tester,
+  ) async {
+    final repositorio = await _abrirAdmin(tester);
+
+    await tester.tap(find.byTooltip('Eliminar').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Eliminar'));
     await tester.pumpAndSettle();
 
-    // El refresco automatico no relee la lista.
-    await tester.pump(const Duration(seconds: 31));
+    expect(find.text('2 de 4 entregados hoy'), findsOneWidget);
+    expect(
+      (await repositorio.listar()).where((p) => !p.completado),
+      hasLength(2),
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('los completados siguen en su propia pestaña', (tester) async {
+    await _abrirAdmin(tester);
+
+    await tester.tap(find.text('Completados (3)'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Cliente viejo'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('un fallo al refrescar no borra los pedidos', (tester) async {
+    var lecturas = 0;
+    await _abrirAdmin(
+      tester,
+      cargarVendedores: () async {
+        if (++lecturas > 1) throw Exception('sin conexion');
+        return [
+          {'correo': _email, 'nombre': 'Ana'},
+        ];
+      },
+    );
+
+    // El refresco automatico no relee la lista de vendedores.
+    await tester.pump(const Duration(seconds: 11));
     await tester.pumpAndSettle();
     expect(lecturas, 1);
 
@@ -585,7 +728,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Ana'), findsOneWidget);
-    expect(find.text('No se pudieron cargar las ubicaciones.'), findsOneWidget);
+    expect(find.text('2 de 5 entregados hoy'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
