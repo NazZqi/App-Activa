@@ -4,6 +4,7 @@ import 'menu_drawer.dart';
 import 'persistencia_rutas.dart';
 import 'widgets/campana_notificaciones_admin.dart';
 import 'widgets/menu_perfil_appbar.dart';
+import 'colores.dart';
 
 String _formatearFechaEntrega(dynamic valor) {
   final texto = valor?.toString();
@@ -260,7 +261,7 @@ class _PantallaMonitoreoEntregasState extends State<PantallaMonitoreoEntregas> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Monitoreo de Entregas'),
-        backgroundColor: Colors.green[800],
+        backgroundColor: azulActiva,
         foregroundColor: Colors.white,
         actions: [CampanaNotificacionesAdmin(), const MenuPerfilAppBar()],
       ),
@@ -357,7 +358,7 @@ class _PantallaMonitoreoEntregasState extends State<PantallaMonitoreoEntregas> {
                     CircleAvatar(
                       backgroundColor: completada
                           ? const Color(0xFFDCFCE7)
-                          : Colors.green[800],
+                          : azulActiva,
                       foregroundColor: completada
                           ? const Color(0xFF166534)
                           : Colors.white,

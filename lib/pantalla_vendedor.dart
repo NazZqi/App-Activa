@@ -9,6 +9,28 @@ import 'models/pedido.dart';
 import 'services/pedidos_service.dart';
 import 'widgets/completar_pedido.dart';
 import 'widgets/formulario_pedido.dart';
+import 'colores.dart';
+
+/// Paradas que Google Maps acepta en un enlace: 9 intermedias y el destino.
+const maximoParadasGoogleMaps = 10;
+
+/// Enlace que abre Google Maps con la ruta del vendedor, saliendo de donde
+/// esta el telefono y pasando por [ruta] en su orden. [fuera] cuenta los
+/// pedidos que no caben en un enlace.
+({Uri enlace, int fuera}) enlaceRutaGoogleMaps(List<Pedido> ruta) {
+  final enviados = ruta.take(maximoParadasGoogleMaps).map(direccionParada);
+  final paradas = enviados.toList();
+  return (
+    enlace: Uri.https('www.google.com', '/maps/dir/', {
+      'api': '1',
+      'destination': paradas.last,
+      if (paradas.length > 1)
+        'waypoints': paradas.sublist(0, paradas.length - 1).join('|'),
+      'travelmode': 'driving',
+    }),
+    fuera: ruta.length - paradas.length,
+  );
+}
 
 /// Pantalla principal del vendedor: la ruta de hoy, ordenable, con prioridad,
 /// cierre de venta y alta de pedidos.
@@ -123,6 +145,17 @@ class _PantallaVendedorState extends State<PantallaVendedor> {
     }
   }
 
+  Future<void> _abrirEnGoogleMaps() async {
+    final ruta = enlaceRutaGoogleMaps(_ruta);
+    if (ruta.fuera > 0) {
+      _avisar(
+        'Se enviaron ${_ruta.length - ruta.fuera} de ${_ruta.length} '
+        'pedidos. Al completar estos, vuelve a tocar el boton para el resto.',
+      );
+    }
+    await _abrir(ruta.enlace);
+  }
+
   void _avisar(String mensaje) {
     ScaffoldMessenger.of(
       context,
@@ -215,7 +248,7 @@ class _PantallaVendedorState extends State<PantallaVendedor> {
         pedido.copyWith(orden: pedido.prioridad ? primero : ultimo),
       ),
       'No se pudo agregar el pedido. Si eres nuevo, el primero '
-          'debe enviártelo el administrador.',
+      'debe enviártelo el administrador.',
     );
     try {
       await widget.repositorio.guardarClientes([Cliente.desdePedido(pedido)]);
@@ -239,7 +272,7 @@ class _PantallaVendedorState extends State<PantallaVendedor> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Mis pedidos'),
-        backgroundColor: Colors.green[800],
+        backgroundColor: azulActiva,
         foregroundColor: Colors.white,
         actions: [
           IconButton(
@@ -296,6 +329,18 @@ class _PantallaVendedorState extends State<PantallaVendedor> {
             ],
           ),
         ),
+        if (_ruta.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            child: FilledButton.icon(
+              onPressed: _abrirEnGoogleMaps,
+              icon: const Icon(Icons.navigation, size: 28),
+              label: const Text('Abrir ruta en Google Maps'),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+              ),
+            ),
+          ),
         if (_guardando) const LinearProgressIndicator(),
         Expanded(
           child: ReorderableListView.builder(

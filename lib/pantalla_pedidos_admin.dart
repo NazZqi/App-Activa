@@ -6,6 +6,7 @@ import 'pantalla_vendedor.dart' show resumenCierre;
 import 'services/pedidos_service.dart';
 import 'widgets/formulario_pedido.dart';
 import 'widgets/importar_clientes.dart';
+import 'colores.dart';
 
 /// El administrador registra pedidos, los envia a un vendedor y ve su cierre.
 class PantallaPedidosAdmin extends StatefulWidget {
@@ -186,7 +187,7 @@ class _PantallaPedidosAdminState extends State<PantallaPedidosAdmin> {
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Pedidos'),
-          backgroundColor: Colors.green[800],
+          backgroundColor: azulActiva,
           foregroundColor: Colors.white,
           actions: [
             IconButton(

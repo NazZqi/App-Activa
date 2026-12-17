@@ -6,6 +6,7 @@ import 'menu_drawer.dart';
 import 'models/producto_inventario.dart';
 import 'persistencia_rutas.dart';
 import 'pantalla_ruta.dart';
+import 'pantalla_ubicaciones.dart';
 import 'pantalla_asignacion_ruta.dart';
 import 'roles.dart';
 import 'pantalla_monitoreo_entregas.dart';
@@ -29,6 +30,7 @@ import 'package:latlong2/latlong.dart';
 import 'cierre_sesion.dart';
 import 'directions_service.dart';
 import 'widgets/mapa_rutas.dart';
+import 'colores.dart';
 
 String _empresaUsuarioKey() => empresaUsuarioKey();
 
@@ -270,45 +272,48 @@ class _RuteandoAppState extends State<RuteandoApp> {
       debugShowCheckedModeBanner: false,
       themeMode: settings.themeMode,
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.green),
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: azulActiva,
+          primary: azulActiva,
+        ),
         fontFamily: 'NotoSans',
         fontFamilyFallback: const ['NotoSansSymbols2'],
         scaffoldBackgroundColor: Colors.transparent,
         useMaterial3: true,
         cardTheme: const CardThemeData(
-          color: Color(0xFFFCFFF8),
+          color: Color(0xFFF8FCFF),
           surfaceTintColor: Colors.transparent,
           elevation: 2,
           shadowColor: Color(0x33000000),
         ),
         outlinedButtonTheme: OutlinedButtonThemeData(
           style: OutlinedButton.styleFrom(
-            backgroundColor: const Color(0xFFFCFFF8),
-            foregroundColor: const Color(0xFF1F5F25),
-            side: const BorderSide(color: Color(0xFF2E7D32)),
+            backgroundColor: const Color(0xFFF8FCFF),
+            foregroundColor: const Color(0xFF1F445F),
+            side: const BorderSide(color: Color(0xFF2E5C7D)),
           ),
         ),
         inputDecorationTheme: const InputDecorationTheme(
           filled: true,
-          fillColor: Color(0xFFF8FCF5),
+          fillColor: Color(0xFFF5F9FC),
           contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-          labelStyle: TextStyle(color: Color(0xFF344536)),
-          hintStyle: TextStyle(color: Color(0xFF667468)),
+          labelStyle: TextStyle(color: Color(0xFF343E45)),
+          hintStyle: TextStyle(color: Color(0xFF666E74)),
           floatingLabelStyle: TextStyle(
-            color: Color(0xFF2E7D32),
+            color: Color(0xFF2E5C7D),
             fontWeight: FontWeight.w600,
           ),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.all(Radius.circular(10)),
-            borderSide: BorderSide(color: Color(0xFF879585)),
+            borderSide: BorderSide(color: Color(0xFF858E95)),
           ),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.all(Radius.circular(10)),
-            borderSide: BorderSide(color: Color(0xFF879585)),
+            borderSide: BorderSide(color: Color(0xFF858E95)),
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.all(Radius.circular(10)),
-            borderSide: BorderSide(color: Color(0xFF2E7D32), width: 2),
+            borderSide: BorderSide(color: Color(0xFF2E5C7D), width: 2),
           ),
           errorBorder: OutlineInputBorder(
             borderRadius: BorderRadius.all(Radius.circular(10)),
@@ -322,7 +327,7 @@ class _RuteandoAppState extends State<RuteandoApp> {
       ),
       darkTheme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
-          seedColor: Colors.green,
+          seedColor: azulActiva,
           brightness: Brightness.dark,
         ),
         fontFamily: 'NotoSans',
@@ -330,39 +335,39 @@ class _RuteandoAppState extends State<RuteandoApp> {
         scaffoldBackgroundColor: Colors.transparent,
         useMaterial3: true,
         cardTheme: const CardThemeData(
-          color: Color(0xFF172116),
+          color: Color(0xFF161C21),
           surfaceTintColor: Colors.transparent,
           elevation: 2,
           shadowColor: Color(0x66000000),
         ),
         outlinedButtonTheme: OutlinedButtonThemeData(
           style: OutlinedButton.styleFrom(
-            backgroundColor: const Color(0xFF172116),
-            foregroundColor: const Color(0xFFDDE8DA),
-            side: const BorderSide(color: Color(0xFF86D889)),
+            backgroundColor: const Color(0xFF161C21),
+            foregroundColor: const Color(0xFFDAE2E8),
+            side: const BorderSide(color: Color(0xFF86B6D8)),
           ),
         ),
         inputDecorationTheme: const InputDecorationTheme(
           filled: true,
-          fillColor: Color(0xFF172116),
+          fillColor: Color(0xFF161C21),
           contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-          labelStyle: TextStyle(color: Color(0xFFDDE8DA)),
-          hintStyle: TextStyle(color: Color(0xFFAEBBAA)),
+          labelStyle: TextStyle(color: Color(0xFFDAE2E8)),
+          hintStyle: TextStyle(color: Color(0xFFAAB4BB)),
           floatingLabelStyle: TextStyle(
-            color: Color(0xFF86D889),
+            color: Color(0xFF86B6D8),
             fontWeight: FontWeight.w600,
           ),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.all(Radius.circular(10)),
-            borderSide: BorderSide(color: Color(0xFF6F806D)),
+            borderSide: BorderSide(color: Color(0xFF6D7880)),
           ),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.all(Radius.circular(10)),
-            borderSide: BorderSide(color: Color(0xFF6F806D)),
+            borderSide: BorderSide(color: Color(0xFF6D7880)),
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.all(Radius.circular(10)),
-            borderSide: BorderSide(color: Color(0xFF86D889), width: 2),
+            borderSide: BorderSide(color: Color(0xFF86B6D8), width: 2),
           ),
           errorBorder: OutlineInputBorder(
             borderRadius: BorderRadius.all(Radius.circular(10)),
@@ -398,6 +403,15 @@ class _RuteandoAppState extends State<RuteandoApp> {
             repositorio: SupabasePedidosRepository(),
             cargarVendedores: cargarRepartidoresAsignables,
             drawer: _buildMenuDrawer(context, currentRoute: '/pedidos'),
+            actions: _accionesAdmin(context),
+          ),
+        ),
+        '/ubicaciones': (context) => PantallaProtegidaAdmin(
+          pantalla: PantallaUbicaciones(
+            repositorio: SupabasePedidosRepository(),
+            cargarVendedores: () =>
+                cargarRepartidoresAsignables(estricto: true),
+            drawer: _buildMenuDrawer(context, currentRoute: '/ubicaciones'),
             actions: _accionesAdmin(context),
           ),
         ),
@@ -735,13 +749,14 @@ class _PantallaPrincipalState extends State<PantallaPrincipal> {
       },
       appBar: AppBar(
         title: const Text('Ruteando'),
-        backgroundColor: Colors.green[800],
+        backgroundColor: azulActiva,
         foregroundColor: Colors.white,
         actions: _accionesAdmin(context),
       ),
       drawer: Drawer(
         child: SafeArea(
-          child: Column(
+          child: ListView(
+            padding: EdgeInsets.zero,
             children: [
               DrawerHeader(
                 margin: EdgeInsets.zero,
@@ -749,10 +764,10 @@ class _PantallaPrincipalState extends State<PantallaPrincipal> {
                   children: [
                     CircleAvatar(
                       radius: 28,
-                      backgroundColor: Colors.green[100],
+                      backgroundColor: azulActivaClaro,
                       child: Icon(
                         Icons.local_shipping,
-                        color: Colors.green[800],
+                        color: azulActiva,
                         size: 32,
                       ),
                     ),
@@ -791,6 +806,15 @@ class _PantallaPrincipalState extends State<PantallaPrincipal> {
                 leading: const Icon(Icons.alt_route),
                 title: const Text('Rutas'),
                 onTap: () => _abrirRutas(context),
+              ),
+              ListTile(
+                leading: const Icon(Icons.location_searching),
+                title: const Text('¿Dónde está el repartidor?'),
+                onTap: () {
+                  liberarFocoPlataforma();
+                  Navigator.pop(context);
+                  Navigator.of(context).pushReplacementNamed('/ubicaciones');
+                },
               ),
               ListTile(
                 leading: const Icon(Icons.assignment_outlined),
@@ -841,7 +865,6 @@ class _PantallaPrincipalState extends State<PantallaPrincipal> {
                 title: const Text('Empresas'),
                 onTap: () => _abrirRegistroEmpresa(context),
               ),
-              const Spacer(),
             ],
           ),
         ),
@@ -854,7 +877,7 @@ class _PantallaPrincipalState extends State<PantallaPrincipal> {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.local_shipping, size: 90, color: Colors.green[700]),
+                Icon(Icons.local_shipping, size: 90, color: azulActivaMedio),
                 const SizedBox(height: 24),
                 Text(
                   'Bienvenido a Ruteando',
@@ -870,7 +893,7 @@ class _PantallaPrincipalState extends State<PantallaPrincipal> {
                   'Gestiona tus operaciones de reparto desde aquí',
                   style: const TextStyle(
                     fontSize: 16,
-                    color: Color(0xFF3F4A3F),
+                    color: Color(0xFF3F454A),
                   ),
                   textAlign: TextAlign.center,
                 ),
@@ -985,7 +1008,7 @@ class _InicioTopBar extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 20),
       decoration: const BoxDecoration(
         gradient: LinearGradient(
-          colors: [Color(0xFF236E2B), Color(0xFF2E8B34)],
+          colors: [Color(0xFF234F6E), Color(0xFF2E648B)],
         ),
         boxShadow: [
           BoxShadow(
@@ -1029,7 +1052,7 @@ class _InicioSidebar extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0xFF121A16), Color(0xFF0B100D)],
+          colors: [Color(0xFF12171A), Color(0xFF0B0E10)],
         ),
       ),
       child: SafeArea(
@@ -1039,105 +1062,114 @@ class _InicioSidebar extends StatelessWidget {
             final avatarRadius = compacto ? 28.0 : 34.0;
             final itemHeight = compacto ? 43.0 : 48.0;
 
-            return Column(
-              children: [
-                CircleAvatar(
-                  radius: avatarRadius,
-                  backgroundColor: const Color(0xFFDDF2DE),
-                  child: Icon(
-                    Icons.local_shipping,
-                    color: Colors.green[800],
-                    size: compacto ? 28 : 34,
-                  ),
-                ),
-                SizedBox(height: compacto ? 8 : 12),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Text(
-                    'Bienvenido,\n$nombre',
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: compacto ? 16 : 18,
-                      height: 1.22,
-                      fontWeight: FontWeight.w800,
+            return SingleChildScrollView(
+              child: Column(
+                children: [
+                  CircleAvatar(
+                    radius: avatarRadius,
+                    backgroundColor: const Color(0xFFDDE9F2),
+                    child: Icon(
+                      Icons.local_shipping,
+                      color: azulActiva,
+                      size: compacto ? 28 : 34,
                     ),
                   ),
-                ),
-                SizedBox(height: compacto ? 5 : 8),
-                Text(
-                  'Administrador',
-                  style: TextStyle(
-                    color: const Color(0xFF8ED08F),
-                    fontSize: compacto ? 13 : 14,
-                    fontWeight: FontWeight.w700,
+                  SizedBox(height: compacto ? 8 : 12),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Text(
+                      'Bienvenido,\n$nombre',
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: compacto ? 16 : 18,
+                        height: 1.22,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
                   ),
-                ),
-                SizedBox(height: compacto ? 14 : 22),
-                const Divider(color: Color(0x35FFFFFF), height: 1),
-                SizedBox(height: compacto ? 8 : 12),
-                _InicioSidebarItem(
-                  icon: Icons.home_outlined,
-                  title: 'Inicio',
-                  selected: true,
-                  height: itemHeight,
-                  compacto: compacto,
-                  onTap: () => onAbrirRuta('/inicio'),
-                ),
-                _InicioSidebarItem(
-                  icon: Icons.receipt_long_outlined,
-                  title: 'Pedidos',
-                  height: itemHeight,
-                  compacto: compacto,
-                  onTap: () => onAbrirRuta('/pedidos'),
-                ),
-                _InicioSidebarItem(
-                  icon: Icons.alt_route,
-                  title: 'Rutas',
-                  height: itemHeight,
-                  compacto: compacto,
-                  onTap: () => onAbrirRuta('/rutas'),
-                ),
-                _InicioSidebarItem(
-                  icon: Icons.assignment_outlined,
-                  title: 'Asignacion de Ruta',
-                  height: itemHeight,
-                  compacto: compacto,
-                  onTap: () => onAbrirRuta('/asignacion-rutas'),
-                ),
-                _InicioSidebarItem(
-                  icon: Icons.monitor_heart_outlined,
-                  title: 'Monitoreo de Entregas',
-                  height: itemHeight,
-                  compacto: compacto,
-                  onTap: () => onAbrirRuta('/monitoreo-entregas'),
-                ),
-                _InicioSidebarItem(
-                  icon: Icons.people_alt_outlined,
-                  title: 'Repartidores',
-                  height: itemHeight,
-                  compacto: compacto,
-                  onTap: () => onAbrirRuta('/repartidores'),
-                ),
-                _InicioSidebarItem(
-                  icon: Icons.inventory_2_outlined,
-                  title: 'Inventario',
-                  height: itemHeight,
-                  compacto: compacto,
-                  onTap: () => onAbrirRuta('/inventario'),
-                ),
-                _InicioSidebarItem(
-                  icon: Icons.business_outlined,
-                  title: 'Empresas',
-                  height: itemHeight,
-                  compacto: compacto,
-                  onTap: () => onAbrirRuta('/empresa'),
-                ),
-                const Spacer(),
-                const Divider(color: Color(0x35FFFFFF), height: 1),
-              ],
+                  SizedBox(height: compacto ? 5 : 8),
+                  Text(
+                    'Administrador',
+                    style: TextStyle(
+                      color: const Color(0xFF8EB4D0),
+                      fontSize: compacto ? 13 : 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  SizedBox(height: compacto ? 14 : 22),
+                  const Divider(color: Color(0x35FFFFFF), height: 1),
+                  SizedBox(height: compacto ? 8 : 12),
+                  _InicioSidebarItem(
+                    icon: Icons.home_outlined,
+                    title: 'Inicio',
+                    selected: true,
+                    height: itemHeight,
+                    compacto: compacto,
+                    onTap: () => onAbrirRuta('/inicio'),
+                  ),
+                  _InicioSidebarItem(
+                    icon: Icons.receipt_long_outlined,
+                    title: 'Pedidos',
+                    height: itemHeight,
+                    compacto: compacto,
+                    onTap: () => onAbrirRuta('/pedidos'),
+                  ),
+                  _InicioSidebarItem(
+                    icon: Icons.alt_route,
+                    title: 'Rutas',
+                    height: itemHeight,
+                    compacto: compacto,
+                    onTap: () => onAbrirRuta('/rutas'),
+                  ),
+                  _InicioSidebarItem(
+                    icon: Icons.location_searching,
+                    title: 'Ubicar repartidor',
+                    height: itemHeight,
+                    compacto: compacto,
+                    onTap: () => onAbrirRuta('/ubicaciones'),
+                  ),
+                  _InicioSidebarItem(
+                    icon: Icons.assignment_outlined,
+                    title: 'Asignacion de Ruta',
+                    height: itemHeight,
+                    compacto: compacto,
+                    onTap: () => onAbrirRuta('/asignacion-rutas'),
+                  ),
+                  _InicioSidebarItem(
+                    icon: Icons.monitor_heart_outlined,
+                    title: 'Monitoreo de Entregas',
+                    height: itemHeight,
+                    compacto: compacto,
+                    onTap: () => onAbrirRuta('/monitoreo-entregas'),
+                  ),
+                  _InicioSidebarItem(
+                    icon: Icons.people_alt_outlined,
+                    title: 'Repartidores',
+                    height: itemHeight,
+                    compacto: compacto,
+                    onTap: () => onAbrirRuta('/repartidores'),
+                  ),
+                  _InicioSidebarItem(
+                    icon: Icons.inventory_2_outlined,
+                    title: 'Inventario',
+                    height: itemHeight,
+                    compacto: compacto,
+                    onTap: () => onAbrirRuta('/inventario'),
+                  ),
+                  _InicioSidebarItem(
+                    icon: Icons.business_outlined,
+                    title: 'Empresas',
+                    height: itemHeight,
+                    compacto: compacto,
+                    onTap: () => onAbrirRuta('/empresa'),
+                  ),
+                  const SizedBox(height: 8),
+                  const Divider(color: Color(0x35FFFFFF), height: 1),
+                ],
+              ),
             );
           },
         ),
@@ -1168,7 +1200,7 @@ class _InicioSidebarItem extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Material(
-        color: selected ? const Color(0xFF236E2B) : Colors.transparent,
+        color: selected ? const Color(0xFF234F6E) : Colors.transparent,
         borderRadius: BorderRadius.circular(6),
         child: InkWell(
           onTap: onTap,
@@ -1327,7 +1359,7 @@ class _InicioHero extends StatelessWidget {
                     Icon(
                       Icons.local_shipping,
                       size: pequeno ? 42 : 56,
-                      color: Colors.green[700],
+                      color: azulActivaMedio,
                     ),
                     SizedBox(height: pequeno ? 6 : 10),
                     Text(
@@ -1344,7 +1376,7 @@ class _InicioHero extends StatelessWidget {
                       'Gestiona tus operaciones de reparto desde aqui',
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        color: const Color(0xFF3F4A3F),
+                        color: const Color(0xFF3F454A),
                         fontSize: pequeno ? 13 : 16,
                         fontWeight: FontWeight.w600,
                       ),
@@ -1403,7 +1435,7 @@ class _InicioAccesosRapidos extends StatelessWidget {
         compacto ? 18 : 24,
         compacto ? 12 : 18,
       ),
-      color: const Color(0xFFF7F9F7),
+      color: const Color(0xFFF7F8F9),
       child: FutureBuilder<_DashboardResumen>(
         future: resumenFuture,
         builder: (context, snapshot) {
@@ -1520,12 +1552,8 @@ class _ResumenDashboardCard extends StatelessWidget {
                     children: [
                       CircleAvatar(
                         radius: avatarRadius,
-                        backgroundColor: const Color(0xFFDDF2DE),
-                        child: Icon(
-                          icon,
-                          color: Colors.green[800],
-                          size: iconSize,
-                        ),
+                        backgroundColor: const Color(0xFFDDE9F2),
+                        child: Icon(icon, color: azulActiva, size: iconSize),
                       ),
                       SizedBox(width: compacto ? 8 : 12),
                       Expanded(
@@ -1568,17 +1596,13 @@ class _ResumenDashboardCard extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: Colors.green[800],
+                            color: azulActiva,
                             fontSize: compacto ? 10 : 12,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
                       ),
-                      Icon(
-                        Icons.chevron_right,
-                        color: Colors.green[800],
-                        size: 19,
-                      ),
+                      Icon(Icons.chevron_right, color: azulActiva, size: 19),
                     ],
                   ),
                 ],
@@ -2250,7 +2274,7 @@ class _PantallaConductoresState extends State<PantallaConductores> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Repartidores'),
-        backgroundColor: Colors.green[800],
+        backgroundColor: azulActiva,
         foregroundColor: Colors.white,
         actions: _accionesAdmin(context),
       ),
@@ -2266,10 +2290,10 @@ class _PantallaConductoresState extends State<PantallaConductores> {
                   : Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.people_alt_outlined,
                           size: 72,
-                          color: Colors.green,
+                          color: Theme.of(context).colorScheme.primary,
                         ),
                         const SizedBox(height: 24),
                         Text(
@@ -2358,8 +2382,8 @@ class _PantallaConductoresState extends State<PantallaConductores> {
               padding: const EdgeInsets.only(bottom: 12),
               child: Text(
                 _mensajeExito!,
-                style: const TextStyle(
-                  color: Colors.green,
+                style: TextStyle(
+                  color: verdeExito(context),
                   fontWeight: FontWeight.bold,
                 ),
                 textAlign: TextAlign.center,
@@ -2374,7 +2398,7 @@ class _PantallaConductoresState extends State<PantallaConductores> {
             ),
             style: FilledButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 16),
-              backgroundColor: Colors.green[700],
+              backgroundColor: azulActivaMedio,
             ),
           ),
         ],
@@ -2420,9 +2444,12 @@ class _PantallaConductoresState extends State<PantallaConductores> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.only(top: 4),
-                    child: Icon(Icons.person_outline, color: Colors.green),
+                    child: Icon(
+                      Icons.person_outline,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
                   ),
                   const SizedBox(width: 16),
                   Expanded(
@@ -2623,7 +2650,7 @@ class _PantallaRegistroEmpresaState extends State<PantallaRegistroEmpresa> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Registro de empresa'),
-        backgroundColor: Colors.green[800],
+        backgroundColor: azulActiva,
         foregroundColor: Colors.white,
         actions: _accionesAdmin(context),
       ),
@@ -2650,7 +2677,11 @@ class _PantallaRegistroEmpresaState extends State<PantallaRegistroEmpresa> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Icon(Icons.business_outlined, size: 72, color: Colors.green),
+        Icon(
+          Icons.business_outlined,
+          size: 72,
+          color: Theme.of(context).colorScheme.primary,
+        ),
         const SizedBox(height: 24),
         _EmpresaVinculadaCard(empresa: _empresaGuardada!),
         const SizedBox(height: 16),
@@ -2663,7 +2694,7 @@ class _PantallaRegistroEmpresaState extends State<PantallaRegistroEmpresa> {
           ),
           style: FilledButton.styleFrom(
             padding: const EdgeInsets.symmetric(vertical: 16),
-            backgroundColor: Colors.green[700],
+            backgroundColor: azulActivaMedio,
           ),
         ),
       ],
@@ -2678,7 +2709,11 @@ class _PantallaRegistroEmpresaState extends State<PantallaRegistroEmpresa> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Icon(Icons.business_outlined, size: 72, color: Colors.green),
+          Icon(
+            Icons.business_outlined,
+            size: 72,
+            color: Theme.of(context).colorScheme.primary,
+          ),
           const SizedBox(height: 24),
           Text(
             esEdicion ? 'Editar empresa' : 'Datos de la empresa',
@@ -2739,8 +2774,8 @@ class _PantallaRegistroEmpresaState extends State<PantallaRegistroEmpresa> {
               padding: const EdgeInsets.only(bottom: 12),
               child: Text(
                 _mensajeExito!,
-                style: const TextStyle(
-                  color: Colors.green,
+                style: TextStyle(
+                  color: verdeExito(context),
                   fontWeight: FontWeight.bold,
                 ),
                 textAlign: TextAlign.center,
@@ -2755,7 +2790,7 @@ class _PantallaRegistroEmpresaState extends State<PantallaRegistroEmpresa> {
             ),
             style: FilledButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 16),
-              backgroundColor: Colors.green[700],
+              backgroundColor: azulActivaMedio,
             ),
           ),
         ],
@@ -2831,7 +2866,7 @@ class _PantallaEstadoEntregasState extends State<PantallaEstadoEntregas> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Estado de entregas'),
-        backgroundColor: Colors.green[800],
+        backgroundColor: azulActiva,
         foregroundColor: Colors.white,
         actions: _accionesPerfil(context),
       ),
@@ -3430,7 +3465,7 @@ class _PantallaRutaAsignadaState extends State<PantallaRutaAsignada> {
       if (_puntosRuta.isNotEmpty)
         MarcadorMapa(
           punto: _puntosRuta.first,
-          color: Colors.green,
+          color: azulActiva,
           titulo: 'Origen',
         ),
     ];
@@ -3615,7 +3650,7 @@ class _PantallaRutaAsignadaState extends State<PantallaRutaAsignada> {
       },
       appBar: AppBar(
         title: const Text('Mi ruta asignada'),
-        backgroundColor: Colors.green[800],
+        backgroundColor: azulActiva,
         foregroundColor: Colors.white,
         actions: _accionesPerfil(context),
       ),
@@ -3663,7 +3698,7 @@ class _PantallaRutaAsignadaState extends State<PantallaRutaAsignada> {
               tooltip: 'Recargar ruta',
               onPressed: _cargarRuta,
               backgroundColor: Colors.white,
-              foregroundColor: Colors.green[800],
+              foregroundColor: azulActiva,
               child: const Icon(Icons.refresh),
             ),
           ),
@@ -3711,7 +3746,7 @@ class _PantallaRutaAsignadaState extends State<PantallaRutaAsignada> {
 
   Widget _buildMapaConductor() {
     if (_cargandoMapa) {
-      return const ColoredBox(color: Color(0xFFE8F5E9));
+      return const ColoredBox(color: Color(0xFFE8F0F5));
     }
 
     return MapaRutas(puntos: _puntosRuta, marcadores: _marcadores);
@@ -4031,7 +4066,7 @@ class _PantallaRutaAsignadaState extends State<PantallaRutaAsignada> {
                       icon: const Icon(Icons.play_arrow),
                       label: const Text('Iniciar recorrido'),
                       style: FilledButton.styleFrom(
-                        backgroundColor: Colors.green[700],
+                        backgroundColor: azulActivaMedio,
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(vertical: 14),
                       ),
@@ -4193,7 +4228,7 @@ class PantallaModuloEnDesarrollo extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         title: Text(titulo),
-        backgroundColor: Colors.green[800],
+        backgroundColor: azulActiva,
         foregroundColor: Colors.white,
         actions: _accionesAdmin(context),
       ),
@@ -4236,7 +4271,7 @@ class PantallaPerfilLegacy extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Perfil'),
-        backgroundColor: Colors.green[800],
+        backgroundColor: azulActiva,
         foregroundColor: Colors.white,
       ),
       body: SafeArea(
@@ -4251,7 +4286,7 @@ class PantallaPerfilLegacy extends StatelessWidget {
                   Icon(
                     Icons.account_circle,
                     size: 96,
-                    color: Colors.green[700],
+                    color: Theme.of(context).colorScheme.primary,
                   ),
                   const SizedBox(height: 24),
                   _DatoPerfil(
@@ -4291,7 +4326,7 @@ class PantallaPerfilLegacy extends StatelessWidget {
                     label: const Text('Cerrar sesión'),
                     style: FilledButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 16),
-                      backgroundColor: Colors.green[700],
+                      backgroundColor: azulActivaMedio,
                     ),
                   ),
                 ],
@@ -4321,7 +4356,7 @@ class _DatoPerfil extends StatelessWidget {
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       child: ListTile(
-        leading: Icon(icono, color: Colors.green),
+        leading: Icon(icono, color: Theme.of(context).colorScheme.primary),
         title: Text(etiqueta),
         subtitle: Text(valor),
       ),
@@ -4350,7 +4385,7 @@ class PantallaDashboard extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Ruteando - Dashboard'),
-        backgroundColor: Colors.green[800],
+        backgroundColor: azulActiva,
         foregroundColor: Colors.white,
         actions: [
           TextButton.icon(
@@ -4403,7 +4438,7 @@ class PantallaDashboard extends StatelessWidget {
                       label: const Text('Generar ruta'),
                       style: FilledButton.styleFrom(
                         padding: const EdgeInsets.symmetric(vertical: 16),
-                        backgroundColor: Colors.green[700],
+                        backgroundColor: azulActivaMedio,
                       ),
                     ),
                   ],
@@ -4502,7 +4537,7 @@ class _PantallaCambioContrasenaObligatorioState
     return Scaffold(
       appBar: AppBar(
         title: const Text('Cambiar contraseña'),
-        backgroundColor: Colors.green[800],
+        backgroundColor: azulActiva,
         foregroundColor: Colors.white,
         automaticallyImplyLeading: false,
       ),
@@ -4516,7 +4551,11 @@ class _PantallaCambioContrasenaObligatorioState
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Icon(Icons.lock_reset, size: 72, color: Colors.green),
+                  Icon(
+                    Icons.lock_reset,
+                    size: 72,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
                   const SizedBox(height: 24),
                   const Text(
                     'Debes cambiar tu contraseña antes de continuar.',
@@ -4574,7 +4613,7 @@ class _PantallaCambioContrasenaObligatorioState
                     onPressed: _isSaving ? null : _cambiarContrasena,
                     style: FilledButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 16),
-                      backgroundColor: Colors.green[700],
+                      backgroundColor: azulActivaMedio,
                     ),
                     child: _isSaving
                         ? const CircularProgressIndicator(color: Colors.white)
@@ -4721,7 +4760,7 @@ class _PantallaLoginState extends State<PantallaLogin> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Ruteando - Acceso Seguro'),
-        backgroundColor: Colors.green[800],
+        backgroundColor: azulActiva,
         foregroundColor: Colors.white,
       ),
       body: Center(
@@ -4735,10 +4774,10 @@ class _PantallaLoginState extends State<PantallaLogin> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.local_shipping,
                     size: 80,
-                    color: Colors.green,
+                    color: Theme.of(context).colorScheme.primary,
                   ),
                   const SizedBox(height: 32),
                   TextFormField(
@@ -4796,7 +4835,7 @@ class _PantallaLoginState extends State<PantallaLogin> {
                     onPressed: _isLoading ? null : _iniciarSesion,
                     style: FilledButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 16),
-                      backgroundColor: Colors.green[700],
+                      backgroundColor: azulActivaMedio,
                     ),
                     child: _isLoading
                         ? const CircularProgressIndicator(color: Colors.white)
@@ -4819,9 +4858,12 @@ class _PantallaLoginState extends State<PantallaLogin> {
                   const SizedBox(height: 16),
                   TextButton(
                     onPressed: _abrirCrearContrasena,
-                    child: const Text(
+                    child: Text(
                       '¿Olvidaste tu contraseña? Crear nueva contraseña',
-                      style: TextStyle(color: Colors.green, fontSize: 14),
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.primary,
+                        fontSize: 14,
+                      ),
                       textAlign: TextAlign.center,
                     ),
                   ),
@@ -4927,7 +4969,7 @@ class _PantallaCrearContrasenaState extends State<PantallaCrearContrasena> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Crear nueva contraseña'),
-        backgroundColor: Colors.green[800],
+        backgroundColor: azulActiva,
         foregroundColor: Colors.white,
       ),
       body: Center(
@@ -4949,7 +4991,11 @@ class _PantallaCrearContrasenaState extends State<PantallaCrearContrasena> {
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Icon(Icons.lock_reset, size: 80, color: Colors.green),
+          Icon(
+            Icons.lock_reset,
+            size: 80,
+            color: Theme.of(context).colorScheme.primary,
+          ),
           const SizedBox(height: 24),
           const Text(
             'Crear contraseña',
@@ -5002,7 +5048,7 @@ class _PantallaCrearContrasenaState extends State<PantallaCrearContrasena> {
             label: const Text('Enviar enlace', style: TextStyle(fontSize: 16)),
             style: FilledButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 16),
-              backgroundColor: Colors.green[700],
+              backgroundColor: azulActivaMedio,
             ),
           ),
           const SizedBox(height: 12),
@@ -5020,10 +5066,10 @@ class _PantallaCrearContrasenaState extends State<PantallaCrearContrasena> {
       mainAxisAlignment: MainAxisAlignment.center,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Icon(
+        Icon(
           Icons.mark_email_read_outlined,
           size: 90,
-          color: Colors.green,
+          color: verdeExito(context),
         ),
         const SizedBox(height: 24),
         const Text(
@@ -5047,7 +5093,7 @@ class _PantallaCrearContrasenaState extends State<PantallaCrearContrasena> {
           ),
           style: FilledButton.styleFrom(
             padding: const EdgeInsets.symmetric(vertical: 16),
-            backgroundColor: Colors.green[700],
+            backgroundColor: azulActivaMedio,
           ),
         ),
       ],
@@ -5143,7 +5189,7 @@ class _PantallaRegistroState extends State<PantallaRegistro> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Registro de usuario'),
-        backgroundColor: Colors.green[800],
+        backgroundColor: azulActiva,
         foregroundColor: Colors.white,
         leading: _showAddressStep
             ? IconButton(
@@ -5190,7 +5236,11 @@ class _PantallaRegistroState extends State<PantallaRegistro> {
         key: const ValueKey('personal-step'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Icon(Icons.person_add_alt_1, size: 56, color: Colors.green),
+          Icon(
+            Icons.person_add_alt_1,
+            size: 56,
+            color: Theme.of(context).colorScheme.primary,
+          ),
           const SizedBox(height: 16),
           const Text(
             'Información personal',
@@ -5254,7 +5304,7 @@ class _PantallaRegistroState extends State<PantallaRegistro> {
             onPressed: _goToAddressStep,
             style: FilledButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 16),
-              backgroundColor: Colors.green[700],
+              backgroundColor: azulActivaMedio,
             ),
             child: const Text('Siguiente', style: TextStyle(fontSize: 16)),
           ),
@@ -5270,7 +5320,11 @@ class _PantallaRegistroState extends State<PantallaRegistro> {
         key: const ValueKey('address-step'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Icon(Icons.home_work_outlined, size: 72, color: Colors.green),
+          Icon(
+            Icons.home_work_outlined,
+            size: 72,
+            color: Theme.of(context).colorScheme.primary,
+          ),
           const SizedBox(height: 24),
           const Text(
             'Dirección',
@@ -5330,7 +5384,7 @@ class _PantallaRegistroState extends State<PantallaRegistro> {
             onPressed: _isSaving ? null : registerUser,
             style: FilledButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 16),
-              backgroundColor: Colors.green[700],
+              backgroundColor: azulActivaMedio,
             ),
             child: _isSaving
                 ? const CircularProgressIndicator(color: Colors.white)

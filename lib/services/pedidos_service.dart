@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show debugPrint;
+
 import '../models/cliente.dart';
 import '../models/pedido.dart';
 import 'supabase_rest_service.dart';
@@ -24,6 +26,10 @@ abstract class PedidosRepository {
   Future<void> guardarUbicacion(String vendedorEmail, double lat, double lng);
 
   Future<Ubicacion?> ubicacion(String vendedorEmail);
+
+  /// Las de varios vendedores en una sola consulta, por correo en minusculas.
+  /// Quien no tiene posicion no aparece.
+  Future<Map<String, Ubicacion>> ubicaciones(List<String> correos);
 
   /// Guarda los que no existan; con [actualizar] tambien corrige los que ya
   /// estan (solo el administrador tiene permiso).
@@ -80,14 +86,40 @@ class SupabasePedidosRepository implements PedidosRepository {
       _tablaUbicaciones,
       filters: {'email': SupabaseConfig.eq(vendedorEmail.toLowerCase().trim())},
       limit: 1,
+      estricto: true,
     );
     if (filas.isEmpty) return null;
-    return Ubicacion(
-      lat: (filas.first['lat'] as num).toDouble(),
-      lng: (filas.first['lng'] as num).toDouble(),
-      actualizado: DateTime.parse(filas.first['actualizado'] as String),
-    );
+    return _ubicacionDesdeFila(filas.first);
   }
+
+  @override
+  Future<Map<String, Ubicacion>> ubicaciones(List<String> correos) async {
+    if (correos.isEmpty) return {};
+    final lista = [
+      for (final correo in correos) '"${correo.toLowerCase().trim()}"',
+    ].join(',');
+    final filas = await _rest.select(
+      _tablaUbicaciones,
+      filters: {'email': 'in.($lista)'},
+      estricto: true,
+    );
+    final resultado = <String, Ubicacion>{};
+    for (final fila in filas) {
+      // Una fila mala no debe ocultar a los demas.
+      try {
+        resultado[fila['email'] as String] = _ubicacionDesdeFila(fila);
+      } catch (e) {
+        debugPrint('Ubicacion ilegible de ${fila['email']}: $e');
+      }
+    }
+    return resultado;
+  }
+
+  static Ubicacion _ubicacionDesdeFila(Map<String, dynamic> fila) => Ubicacion(
+    lat: (fila['lat'] as num).toDouble(),
+    lng: (fila['lng'] as num).toDouble(),
+    actualizado: DateTime.parse(fila['actualizado'] as String),
+  );
 
   @override
   Future<void> crear(Pedido pedido) {
@@ -245,6 +277,12 @@ class MemoriaPedidosRepository implements PedidosRepository {
   @override
   Future<Ubicacion?> ubicacion(String vendedorEmail) async =>
       _ubicaciones[vendedorEmail.toLowerCase().trim()];
+
+  @override
+  Future<Map<String, Ubicacion>> ubicaciones(List<String> correos) async => {
+    for (final correo in correos)
+      correo.toLowerCase().trim(): ?_ubicaciones[correo.toLowerCase().trim()],
+  };
 
   @override
   Future<void> crear(Pedido pedido) async => _pedidos.add(pedido);

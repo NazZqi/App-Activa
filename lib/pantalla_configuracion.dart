@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'services/app_settings_service.dart';
 import 'services/supabase_auth_service.dart';
+import 'colores.dart';
 
 class PantallaConfiguracion extends StatelessWidget {
   const PantallaConfiguracion({super.key});
@@ -33,7 +34,7 @@ class PantallaConfiguracion extends StatelessWidget {
         return Scaffold(
           appBar: AppBar(
             title: const Text('Configuracion'),
-            backgroundColor: Colors.green[800],
+            backgroundColor: azulActiva,
             foregroundColor: Colors.white,
           ),
           body: SafeArea(

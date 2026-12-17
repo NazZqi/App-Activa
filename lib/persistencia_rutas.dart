@@ -37,7 +37,7 @@ Future<String> empresaOperativaKey() async {
   return keys.isNotEmpty ? keys.first : empresaUsuarioKey();
 }
 
-Future<Set<String>> _empresaKeysCandidatas() async {
+Future<Set<String>> _empresaKeysCandidatas({bool estricto = false}) async {
   final fallback = empresaUsuarioKey();
   final keys = <String>{};
   final user = supabaseAuth.currentUser;
@@ -49,6 +49,7 @@ Future<Set<String>> _empresaKeysCandidatas() async {
       'usuarios_empresas',
       filters: {'id': SupabaseConfig.eq(email)},
       limit: 1,
+      estricto: estricto,
     );
     final empresaKey = rows.isNotEmpty
         ? (rows.first['empresa_key'] ?? rows.first['empresaKey'])
@@ -288,13 +289,18 @@ String conductoresUsuarioKey() {
   return empresaUsuarioKey();
 }
 
-Future<List<Map<String, String>>> cargarConductoresVinculados() async {
-  final keys = await _empresaKeysCandidatas();
+/// Con [estricto] un error de Supabase se propaga en vez de verse como una
+/// lista vacia.
+Future<List<Map<String, String>>> cargarConductoresVinculados({
+  bool estricto = false,
+}) async {
+  final keys = await _empresaKeysCandidatas(estricto: estricto);
   for (final key in keys) {
     final rows = await supabaseRest.select(
       'conductores_empresas',
       filters: {'id': SupabaseConfig.eq(key)},
       limit: 1,
+      estricto: estricto,
     );
     final conductores = rows.isNotEmpty
         ? _mapearConductores(rows.first['lista'])
@@ -304,10 +310,12 @@ Future<List<Map<String, String>>> cargarConductoresVinculados() async {
     }
   }
 
-  return _cargarRepartidoresDesdeSupabase();
+  return _cargarRepartidoresDesdeSupabase(estricto: estricto);
 }
 
-Future<List<Map<String, String>>> _cargarRepartidoresDesdeSupabase() async {
+Future<List<Map<String, String>>> _cargarRepartidoresDesdeSupabase({
+  bool estricto = false,
+}) async {
   final repartidores = <Map<String, String>>[];
   final vistos = <String>{};
   final roles = await supabaseRest.select(
@@ -316,11 +324,14 @@ Future<List<Map<String, String>>> _cargarRepartidoresDesdeSupabase() async {
       'rol': SupabaseConfig.eq(RolUsuario.repartidor.valor),
       'deshabilitado': SupabaseConfig.eq('false'),
     },
+    estricto: estricto,
   );
 
   for (final rol in roles) {
     final correo = rol['id']?.toString().toLowerCase().trim() ?? '';
-    if (correo.isEmpty || vistos.contains(correo) || rol['deshabilitado'] == true) {
+    if (correo.isEmpty ||
+        vistos.contains(correo) ||
+        rol['deshabilitado'] == true) {
       continue;
     }
 
@@ -372,8 +383,10 @@ List<Map<String, dynamic>> _mapearListaDinamica(dynamic lista) {
       .toList();
 }
 
-Future<List<Map<String, String>>> cargarRepartidoresAsignables() async {
-  final conductores = await cargarConductoresVinculados();
+Future<List<Map<String, String>>> cargarRepartidoresAsignables({
+  bool estricto = false,
+}) async {
+  final conductores = await cargarConductoresVinculados(estricto: estricto);
   return conductores.where(esConductorRepartidor).toList();
 }
 

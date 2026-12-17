@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'roles.dart';
 import 'web_focus_helper.dart'
     if (dart.library.html) 'web_focus_helper_web.dart';
+import 'colores.dart';
 
 class AppMenuDrawer extends StatelessWidget {
   const AppMenuDrawer({super.key, this.currentRoute});
@@ -45,7 +46,8 @@ class AppMenuDrawer extends StatelessWidget {
             final rol = snapshot.data ?? RolUsuario.admin;
             final esAdmin = puedeAdministrar(rol);
 
-            return Column(
+            return ListView(
+              padding: EdgeInsets.zero,
               children: [
                 DrawerHeader(
                   margin: EdgeInsets.zero,
@@ -53,10 +55,10 @@ class AppMenuDrawer extends StatelessWidget {
                     children: [
                       CircleAvatar(
                         radius: 28,
-                        backgroundColor: Colors.green[100],
+                        backgroundColor: azulActivaClaro,
                         child: Icon(
                           Icons.local_shipping,
-                          color: Colors.green[800],
+                          color: azulActiva,
                           size: 32,
                         ),
                       ),
@@ -93,6 +95,12 @@ class AppMenuDrawer extends StatelessWidget {
                     title: 'Rutas',
                     selected: currentRoute == '/rutas',
                     onTap: () => _abrirRuta(context, '/rutas'),
+                  ),
+                  _DrawerRouteTile(
+                    icon: Icons.location_searching,
+                    title: '¿Dónde está el repartidor?',
+                    selected: currentRoute == '/ubicaciones',
+                    onTap: () => _abrirRuta(context, '/ubicaciones'),
                   ),
                   _DrawerRouteTile(
                     icon: Icons.assignment_outlined,
@@ -144,7 +152,6 @@ class AppMenuDrawer extends StatelessWidget {
                     onTap: () => _abrirRuta(context, '/estado-entregas'),
                   ),
                 ],
-                const Spacer(),
               ],
             );
           },

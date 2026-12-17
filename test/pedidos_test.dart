@@ -10,6 +10,7 @@ import 'package:ruteando_app/models/cliente.dart';
 import 'package:ruteando_app/location_service.dart';
 import 'package:ruteando_app/models/pedido.dart';
 import 'package:ruteando_app/pantalla_ruta.dart';
+import 'package:ruteando_app/pantalla_ubicaciones.dart';
 import 'package:ruteando_app/widgets/mapa_rutas.dart';
 import 'package:ruteando_app/pantalla_vendedor.dart';
 import 'package:ruteando_app/services/pedidos_service.dart';
@@ -498,6 +499,93 @@ void main() {
     expect(find.textContaining('Compartiendo tu ubicacion'), findsOneWidget);
     final guardada = await repositorio.ubicacion(_email);
     expect(guardada!.comoOrigen, '-33.1,-71.5');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  test('el enlace de Google Maps sigue el orden y respeta el tope', () {
+    final ruta = [for (var i = 0; i < 12; i++) _pedido('p$i', i)];
+
+    final enlace = enlaceRutaGoogleMaps(ruta);
+
+    expect(enlace.fuera, 2);
+    expect(enlace.enlace.host, 'www.google.com');
+    expect(enlace.enlace.path, '/maps/dir/');
+    final datos = enlace.enlace.queryParameters;
+    expect(datos['api'], '1');
+    expect(datos.containsKey('origin'), isFalse);
+    expect(datos['destination'], 'Calle p9, Viña del Mar, Chile');
+    final intermedias = datos['waypoints']!.split('|');
+    expect(intermedias, [
+      for (var i = 0; i < 9; i++) 'Calle p$i, Viña del Mar, Chile',
+    ]);
+  });
+
+  test('con una sola parada el enlace no lleva paradas intermedias', () {
+    final enlace = enlaceRutaGoogleMaps([_pedido('a', 0)]);
+
+    expect(enlace.fuera, 0);
+    expect(enlace.enlace.queryParameters.containsKey('waypoints'), isFalse);
+  });
+
+  testWidgets('el vendedor exporta la ruta a Google Maps y no ve mapa propio', (
+    tester,
+  ) async {
+    await _abrir(tester, MemoriaPedidosRepository([_pedido('a', 0)]));
+
+    expect(find.text('Abrir ruta en Google Maps'), findsOneWidget);
+    expect(find.text('Ver mi ruta en el mapa'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('el admin ve donde esta cada repartidor', (tester) async {
+    final repositorio = MemoriaPedidosRepository([]);
+    await repositorio.guardarUbicacion(_email, -33.1, -71.5);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PantallaUbicaciones(
+          repositorio: repositorio,
+          cargarVendedores: () async => [
+            {'correo': _email, 'nombre': 'Ana'},
+            {'correo': 'otro@demo.cl', 'nombre': 'Beto'},
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Visto recien.'), findsOneWidget);
+    expect(find.text('Todavia no comparte su ubicacion.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('un fallo al releer no borra los repartidores', (tester) async {
+    var lecturas = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PantallaUbicaciones(
+          repositorio: MemoriaPedidosRepository([]),
+          cargarVendedores: () async {
+            if (++lecturas > 1) throw Exception('sin conexion');
+            return [
+              {'correo': _email, 'nombre': 'Ana'},
+            ];
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // El refresco automatico no relee la lista.
+    await tester.pump(const Duration(seconds: 31));
+    await tester.pumpAndSettle();
+    expect(lecturas, 1);
+
+    await tester.tap(find.byTooltip('Actualizar'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Ana'), findsOneWidget);
+    expect(find.text('No se pudieron cargar las ubicaciones.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
