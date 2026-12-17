@@ -2874,7 +2874,46 @@ class _PantallaEstadoEntregasState extends State<PantallaEstadoEntregas> {
       return fechaB.compareTo(fechaA);
     });
 
+    // El historial solo guarda rutas terminadas; la ruta en curso va arriba
+    // para que se vean las entregas que ya se hicieron hoy.
+    final enCurso = await _rutaEnCursoConEntregas(email, filtrado);
+    if (enCurso != null) {
+      filtrado.insert(0, enCurso);
+    }
+
     return filtrado;
+  }
+
+  Future<Map<String, dynamic>?> _rutaEnCursoConEntregas(
+    String email,
+    List<Map<String, dynamic>> historial,
+  ) async {
+    Map<String, dynamic>? ruta;
+    try {
+      ruta = await cargarRutaAsignada(email);
+    } catch (_) {
+      return null;
+    }
+    if (ruta == null || ruta['estadoRecorrido'] == 'Completado') {
+      return null;
+    }
+
+    final paradas = ruta['paradas'] as List? ?? const [];
+    final hayEntregas = paradas.any(
+      (parada) => parada is Map && parada['estado'] == 'Entregado',
+    );
+    if (!hayEntregas) {
+      return null;
+    }
+
+    final id = (ruta['historialId'] ?? ruta['rutaId'] ?? ruta['id'])
+        ?.toString();
+    if (id != null &&
+        historial.any((item) => item['historialId']?.toString() == id)) {
+      return null;
+    }
+
+    return {...ruta, 'enCurso': true};
   }
 
   Future<void> _recargar() async {
@@ -2973,6 +3012,7 @@ class _EntregaHistorialCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final enCurso = ruta['enCurso'] == true;
     final origen = ruta['origen']?.toString() ?? 'Origen no registrado';
     final paradas = ruta['paradas'] as List? ?? const [];
     final destino = paradas.isNotEmpty && paradas.last is Map
@@ -3022,7 +3062,9 @@ class _EntregaHistorialCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Completada: ${_formatearFechaHistorial(ruta['fechaCompletado'])}',
+                        enCurso
+                            ? 'En curso'
+                            : 'Completada: ${_formatearFechaHistorial(ruta['fechaCompletado'])}',
                         style: TextStyle(color: colors.onSurfaceVariant),
                       ),
                     ],
@@ -3040,11 +3082,12 @@ class _EntregaHistorialCard extends StatelessWidget {
               icon: Icons.play_circle_outline,
               texto: 'Inicio: ${_formatearFechaHistorial(ruta['fechaInicio'])}',
             ),
-            _EntregaDato(
-              icon: Icons.flag_circle_outlined,
-              texto:
-                  'Termino: ${_formatearFechaHistorial(ruta['fechaCompletado'])}',
-            ),
+            if (!enCurso)
+              _EntregaDato(
+                icon: Icons.flag_circle_outlined,
+                texto:
+                    'Termino: ${_formatearFechaHistorial(ruta['fechaCompletado'])}',
+              ),
             const SizedBox(height: 10),
             Wrap(
               spacing: 8,
