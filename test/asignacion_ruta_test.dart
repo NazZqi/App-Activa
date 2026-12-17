@@ -1,31 +1,43 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'falso_supabase.dart';
 import 'package:ruteando_app/main.dart';
 import 'package:ruteando_app/pantalla_asignacion_ruta.dart';
 import 'package:ruteando_app/pantalla_ruta.dart';
+import 'package:ruteando_app/services/supabase_rest_service.dart';
+
+/// Rutas, asignaciones y notificaciones viven en Supabase: cada prueba trabaja
+/// contra uno en memoria, con las filas que necesita.
+FalsoSupabase _supabase(Map<String, List<Map<String, dynamic>>> tablas) {
+  final falso = FalsoSupabase(tablas);
+  final anterior = falso.instalar();
+  addTearDown(() => supabaseRest = anterior);
+  return falso;
+}
+
+const _empresa = 'empresa_vinculada_usuario_local';
 
 void main() {
   testWidgets(
     'PantallaRuta muestra boton de Asignar ruta y valida la generacion',
     (WidgetTester tester) async {
-      SharedPreferences.setMockInitialValues({
-        'empresa_vinculada_usuario_local': jsonEncode({
-          'nombre': 'Empresa Test SpA',
-          'rut': '76.111.222-3',
-        }),
-        'conductores_empresa_vinculada_usuario_local': jsonEncode([
+      _supabase({
+        'conductores_empresas': [
           {
-            'nombre': 'Repartidor Uno',
-            'rut': '11.111.111-1',
-            'correo': 'repartidor1@test.cl',
-            'telefono': '+56911111111',
-            'empresa': '76.111.222-3',
-            'rol': 'repartidor',
+            'id': _empresa,
+            'lista': [
+              {
+                'nombre': 'Repartidor Uno',
+                'rut': '11.111.111-1',
+                'correo': 'repartidor1@test.cl',
+                'telefono': '+56911111111',
+                'empresa': '76.111.222-3',
+                'rol': 'repartidor',
+              },
+            ],
           },
-        ]),
+        ],
       });
 
       await tester.pumpWidget(
@@ -47,7 +59,10 @@ void main() {
 
       final OutlinedButton button = tester.widget(outlinedButtonFinder);
       expect(button.onPressed, isNull);
-      expect(find.text('Paradas por optimizar'), findsOneWidget);
+      expect(find.text('Paradas (1)'), findsOneWidget);
+
+      await tester.tap(find.text('Paradas (1)'));
+      await tester.pumpAndSettle();
       expect(
         find.text('Terminal Rodoviario Valparaiso, Chile'),
         findsOneWidget,
@@ -121,25 +136,30 @@ void main() {
   testWidgets('PantallaAsignacionRuta muestra historial con hora de entrega', (
     WidgetTester tester,
   ) async {
-    SharedPreferences.setMockInitialValues({
-      'empresa_vinculada_usuario_local': jsonEncode([
+    _supabase({
+      'asignaciones_globales': [
         {
-          'origen': 'Bodega central',
-          'paradas': [
+          'id': _empresa,
+          'lista': [
             {
-              'texto': 'Cliente 1',
-              'estado': 'Entregado',
-              'fechaEntrega': '2026-06-09T14:35:00',
+              'origen': 'Bodega central',
+              'paradas': [
+                {
+                  'texto': 'Cliente 1',
+                  'estado': 'Entregado',
+                  'fechaEntrega': '2026-06-09T14:35:00',
+                },
+              ],
+              'distancia': '8.4 km',
+              'tiempo': '18 min',
+              'criterio': 'Menor distancia',
+              'fechaAsignacion': '2026-06-09T12:00:00',
+              'repartidorEmail': 'repartidor1@test.cl',
+              'repartidorNombre': 'Repartidor Uno',
             },
           ],
-          'distancia': '8.4 km',
-          'tiempo': '18 min',
-          'criterio': 'Menor distancia',
-          'fechaAsignacion': '2026-06-09T12:00:00',
-          'repartidorEmail': 'repartidor1@test.cl',
-          'repartidorNombre': 'Repartidor Uno',
         },
-      ]),
+      ],
     });
 
     await tester.pumpWidget(const MaterialApp(home: PantallaAsignacionRuta()));
@@ -168,32 +188,42 @@ void main() {
   testWidgets(
     'PantallaRutaAsignada muestra notificacion y permite abrir la ruta',
     (WidgetTester tester) async {
-      SharedPreferences.setMockInitialValues({
-        'ruta_asignada_local': jsonEncode({
-          'origen': 'Bodega central',
-          'paradas': [
-            {'texto': 'Cliente 1', 'estado': 'En camino'},
-            {'texto': 'Cliente 2', 'estado': 'Pendiente'},
-          ],
-          'estadoRecorrido': 'En curso',
-          'distancia': '8.4 km',
-          'tiempo': '18 min',
-          'criterio': 'Menor distancia',
-          'fechaAsignacion': '2026-05-26T12:00:00',
-          'repartidorEmail': 'local',
-          'repartidorNombre': 'Repartidor local',
-        }),
-        'notificacion_ruta_local': jsonEncode({
-          'titulo': 'Nueva ruta asignada',
-          'mensaje': 'Tienes una ruta optimizada pendiente.',
-          'origen': 'Bodega central',
-          'paradas': 2,
-          'distancia': '8.4 km',
-          'tiempo': '18 min',
-          'criterio': 'Menor distancia',
-          'rutaDestino': '/mi-ruta',
-          'leida': false,
-        }),
+      final supabase = _supabase({
+        'rutas_asignadas': [
+          {
+            'id': 'local',
+            'ruta': {
+              'origen': 'Bodega central',
+              'paradas': [
+                {'texto': 'Cliente 1', 'estado': 'En camino'},
+                {'texto': 'Cliente 2', 'estado': 'Pendiente'},
+              ],
+              'estadoRecorrido': 'En curso',
+              'distancia': '8.4 km',
+              'tiempo': '18 min',
+              'criterio': 'Menor distancia',
+              'fechaAsignacion': '2026-05-26T12:00:00',
+              'repartidorEmail': 'local',
+              'repartidorNombre': 'Repartidor local',
+            },
+          },
+        ],
+        'notificaciones_rutas': [
+          {
+            'id': 'local',
+            'notificacion': {
+              'titulo': 'Nueva ruta asignada',
+              'mensaje': 'Tienes una ruta optimizada pendiente.',
+              'origen': 'Bodega central',
+              'paradas': 2,
+              'distancia': '8.4 km',
+              'tiempo': '18 min',
+              'criterio': 'Menor distancia',
+              'rutaDestino': '/mi-ruta',
+              'leida': false,
+            },
+          },
+        ],
       });
 
       await tester.pumpWidget(const MaterialApp(home: PantallaRutaAsignada()));
@@ -203,9 +233,9 @@ void main() {
       expect(find.text('Paradas: 2'), findsOneWidget);
       expect(find.text('Distancia: 8.4 km'), findsWidgets);
       expect(find.text('Tiempo: 18 min'), findsWidgets);
-      expect(find.text('Ver ruta'), findsOneWidget);
+      expect(find.text('Entendido'), findsOneWidget);
 
-      await tester.tap(find.text('Ver ruta'));
+      await tester.tap(find.text('Entendido'));
       await tester.pumpAndSettle();
 
       expect(find.text('Nueva ruta asignada'), findsNothing);
@@ -222,9 +252,8 @@ void main() {
 
       expect(find.text('En camino'), findsOneWidget);
       expect(find.widgetWithText(FilledButton, 'Entregado'), findsOneWidget);
-      final prefs = await SharedPreferences.getInstance();
       final rutaActualizada =
-          jsonDecode(prefs.getString('ruta_asignada_local')!)
+          supabase.fila('rutas_asignadas', 'local')!['ruta']
               as Map<String, dynamic>;
       final primeraParada =
           (rutaActualizada['paradas'] as List).first as Map<String, dynamic>;
@@ -241,19 +270,24 @@ void main() {
   testWidgets(
     'PantallaRutaAsignada actualiza distancia y tiempo si cambia la ruta',
     (WidgetTester tester) async {
-      SharedPreferences.setMockInitialValues({
-        'ruta_asignada_local': jsonEncode({
-          'origen': 'Bodega central',
-          'paradas': [
-            {'texto': 'Cliente 1', 'estado': 'Pendiente'},
-          ],
-          'distancia': '8.4 km',
-          'tiempo': '18 min',
-          'criterio': 'Menor distancia',
-          'fechaAsignacion': '2026-05-26T12:00:00',
-          'repartidorEmail': 'local',
-          'repartidorNombre': 'Repartidor local',
-        }),
+      final supabase = _supabase({
+        'rutas_asignadas': [
+          {
+            'id': 'local',
+            'ruta': {
+              'origen': 'Bodega central',
+              'paradas': [
+                {'texto': 'Cliente 1', 'estado': 'Pendiente'},
+              ],
+              'distancia': '8.4 km',
+              'tiempo': '18 min',
+              'criterio': 'Menor distancia',
+              'fechaAsignacion': '2026-05-26T12:00:00',
+              'repartidorEmail': 'local',
+              'repartidorNombre': 'Repartidor local',
+            },
+          },
+        ],
       });
 
       await tester.pumpWidget(const MaterialApp(home: PantallaRutaAsignada()));
@@ -262,23 +296,19 @@ void main() {
       expect(find.text('Distancia: 8.4 km'), findsOneWidget);
       expect(find.text('Tiempo estimado: 18 min'), findsOneWidget);
 
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-        'ruta_asignada_local',
-        jsonEncode({
-          'origen': 'Bodega central',
-          'paradas': [
-            {'texto': 'Cliente 1', 'estado': 'Pendiente'},
-            {'texto': 'Cliente 2', 'estado': 'Pendiente'},
-          ],
-          'distancia': '12.7 km',
-          'tiempo': '26 min',
-          'criterio': 'Tiempo mas rapido',
-          'fechaAsignacion': '2026-05-26T13:00:00',
-          'repartidorEmail': 'local',
-          'repartidorNombre': 'Repartidor local',
-        }),
-      );
+      supabase.fila('rutas_asignadas', 'local')!['ruta'] = {
+        'origen': 'Bodega central',
+        'paradas': [
+          {'texto': 'Cliente 1', 'estado': 'Pendiente'},
+          {'texto': 'Cliente 2', 'estado': 'Pendiente'},
+        ],
+        'distancia': '12.7 km',
+        'tiempo': '26 min',
+        'criterio': 'Tiempo mas rapido',
+        'fechaAsignacion': '2026-05-26T13:00:00',
+        'repartidorEmail': 'local',
+        'repartidorNombre': 'Repartidor local',
+      };
 
       await tester.tap(find.byTooltip('Recargar ruta'));
       await tester.pumpAndSettle();

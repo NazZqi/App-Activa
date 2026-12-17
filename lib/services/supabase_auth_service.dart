@@ -7,11 +7,7 @@ import 'package:http/http.dart' as http;
 import 'supabase_rest_service.dart';
 
 class SupabaseAuthUser {
-  const SupabaseAuthUser({
-    required this.id,
-    required this.email,
-    this.name,
-  });
+  const SupabaseAuthUser({required this.id, required this.email, this.name});
 
   final String id;
   final String email;
@@ -26,10 +22,9 @@ class SupabaseAuthUser {
     return SupabaseAuthUser(
       id: json['id']?.toString() ?? '',
       email: json['email']?.toString().toLowerCase().trim() ?? '',
-      name:
-          (meta['name'] ?? meta['full_name'] ?? meta['display_name'])
-              ?.toString()
-              .trim(),
+      name: (meta['name'] ?? meta['full_name'] ?? meta['display_name'])
+          ?.toString()
+          .trim(),
     );
   }
 
@@ -121,7 +116,10 @@ class SupabaseAuthService {
   }
 
   Uri _authUri(String path, [Map<String, String>? query]) {
-    final authUrl = SupabaseConfig.restUrl.replaceFirst('/rest/v1/', '/auth/v1/');
+    final authUrl = SupabaseConfig.restUrl.replaceFirst(
+      '/rest/v1/',
+      '/auth/v1/',
+    );
     final base = authUrl.endsWith('/') ? authUrl : '$authUrl/';
     return Uri.parse('$base$path').replace(queryParameters: query);
   }
@@ -197,7 +195,10 @@ class SupabaseAuthService {
     await asegurarSesion();
     final token = _session?.accessToken;
     if (token == null || token.isEmpty) {
-      throw const SupabaseAuthException('Sesion de administrador requerida.', 401);
+      throw const SupabaseAuthException(
+        'Sesion de administrador requerida.',
+        401,
+      );
     }
 
     final endpoint = Uri.base.resolve('/api/create-user');
@@ -372,4 +373,5 @@ class SupabaseAuthException implements Exception {
   String toString() => message;
 }
 
-final supabaseAuth = SupabaseAuthService();
+/// Las pruebas lo cambian por uno que no sale a la red.
+SupabaseAuthService supabaseAuth = SupabaseAuthService();

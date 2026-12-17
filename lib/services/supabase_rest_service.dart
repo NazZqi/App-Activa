@@ -287,4 +287,5 @@ class SupabaseConfig {
   static String eq(String value) => 'eq.$value';
 }
 
-final supabaseRest = SupabaseRestService();
+/// Las pruebas lo cambian por un Supabase en memoria.
+SupabaseRestService supabaseRest = SupabaseRestService();
