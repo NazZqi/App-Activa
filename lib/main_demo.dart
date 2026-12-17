@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'location_service.dart';
 import 'models/cliente.dart';
 import 'models/pedido.dart';
+import 'pantalla_clientes.dart';
 import 'pantalla_pedidos_admin.dart';
 import 'pantalla_ruta.dart';
 import 'pantalla_vendedor.dart';
@@ -118,6 +119,11 @@ class DemoRuteando extends StatelessWidget {
               cargarVendedores: _vendedores,
             ),
           ),
+        ),
+        (
+          Icons.groups,
+          'Ver y crear clientes',
+          () => _abrir(context, PantallaClientes(repositorio: repositorio)),
         ),
         (
           Icons.map,

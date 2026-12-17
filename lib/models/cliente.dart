@@ -60,6 +60,61 @@ class Cliente {
   };
 }
 
+/// Lo que un cliente ha comprado: solo cuentan los pedidos completados.
+class ResumenCompras {
+  const ResumenCompras({
+    this.compras = 0,
+    this.bidones = 0,
+    this.total = 0,
+    this.ultima,
+  });
+
+  final int compras;
+  final int bidones;
+
+  /// Pesos cobrados.
+  final int total;
+  final DateTime? ultima;
+
+  ResumenCompras mas(Pedido pedido) {
+    final cierre = pedido.cierre!;
+    final fecha = pedido.fechaCompletado;
+    return ResumenCompras(
+      compras: compras + 1,
+      bidones: bidones + cierre.bidones,
+      total: total + cierre.precio,
+      ultima: fecha != null && (ultima == null || fecha.isAfter(ultima!))
+          ? fecha
+          : ultima,
+    );
+  }
+}
+
+/// Compras de cada cliente, por [Cliente.id]. Un pedido se asigna al cliente
+/// con el mismo nombre y direccion.
+Map<String, ResumenCompras> resumenCompras(Iterable<Pedido> pedidos) {
+  final resumen = <String, ResumenCompras>{};
+  for (final pedido in pedidos) {
+    if (!pedido.completado) continue;
+    final id = Cliente.desdePedido(pedido).id;
+    resumen[id] = (resumen[id] ?? const ResumenCompras()).mas(pedido);
+  }
+  return resumen;
+}
+
+/// Pedidos completados de [cliente], del mas reciente al mas antiguo.
+List<Pedido> comprasDe(Cliente cliente, Iterable<Pedido> pedidos) {
+  return [
+    for (final pedido in pedidos)
+      if (pedido.completado && Cliente.desdePedido(pedido).id == cliente.id)
+        pedido,
+  ]..sort(
+    (a, b) => (b.fechaCompletado ?? b.fechaCreacion).compareTo(
+      a.fechaCompletado ?? a.fechaCreacion,
+    ),
+  );
+}
+
 String normalizar(String texto) {
   const conTilde = 'áéíóúü';
   const sinTilde = 'aeiouu';

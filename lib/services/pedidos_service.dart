@@ -31,6 +31,10 @@ abstract class PedidosRepository {
   /// Quien no tiene posicion no aparece.
   Future<Map<String, Ubicacion>> ubicaciones(List<String> correos);
 
+  /// Corrige telefono, comuna y notas de un cliente (solo el administrador
+  /// tiene permiso); el nombre y la direccion forman su identidad.
+  Future<void> actualizarCliente(Cliente cliente);
+
   /// Guarda los que no existan; con [actualizar] tambien corrige los que ya
   /// estan (solo el administrador tiene permiso).
   Future<void> guardarClientes(
@@ -188,6 +192,24 @@ class SupabasePedidosRepository implements PedidosRepository {
   }
 
   @override
+  Future<void> actualizarCliente(Cliente cliente) async {
+    final filas = await _rest.update(
+      'clientes',
+      {
+        'zona': cliente.zona,
+        'telefono': cliente.telefono,
+        // Aqui si se envian vacias: asi se pueden borrar las notas.
+        'notas': cliente.notas,
+      },
+      filters: {'id': SupabaseConfig.eq(cliente.id)},
+    );
+    // Sin permiso (RLS) Supabase responde 200 con cero filas.
+    if (filas.isEmpty) {
+      throw StateError('El cliente ${cliente.nombre} no se pudo actualizar.');
+    }
+  }
+
+  @override
   Future<void> guardarClientes(
     List<Cliente> clientes, {
     bool actualizar = false,
@@ -234,6 +256,14 @@ class MemoriaPedidosRepository implements PedidosRepository {
   @override
   Future<List<Cliente>> listarClientes() async =>
       _clientes.values.toList()..sort((a, b) => a.nombre.compareTo(b.nombre));
+
+  @override
+  Future<void> actualizarCliente(Cliente cliente) async {
+    if (!_clientes.containsKey(cliente.id)) {
+      throw StateError('El cliente ${cliente.nombre} no se pudo actualizar.');
+    }
+    _clientes[cliente.id] = cliente;
+  }
 
   @override
   Future<void> guardarClientes(

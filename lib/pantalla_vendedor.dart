@@ -8,6 +8,7 @@ import 'models/cliente.dart';
 import 'models/pedido.dart';
 import 'services/pedidos_service.dart';
 import 'widgets/completar_pedido.dart';
+import 'widgets/formulario_cliente.dart';
 import 'widgets/formulario_pedido.dart';
 import 'colores.dart';
 
@@ -224,6 +225,38 @@ class _PantallaVendedorState extends State<PantallaVendedor> {
     }
   }
 
+  /// Agrega un cliente a la base sin armar un pedido.
+  Future<void> _nuevoCliente() async {
+    if (_abriendoFormulario) return;
+    _abriendoFormulario = true;
+    try {
+      final cliente = await pedirCliente(context);
+      if (cliente == null || !mounted) return;
+      // Solo quien ya recibio un pedido puede leer la base; el resto guarda a
+      // ciegas y un repetido se ignora.
+      try {
+        final existentes = await widget.repositorio.listarClientes().timeout(
+          const Duration(seconds: 5),
+        );
+        if (existentes.any((existente) => existente.id == cliente.id)) {
+          if (mounted) _avisar('Ese cliente ya existe.');
+          return;
+        }
+      } catch (e) {
+        debugPrint('No se pudieron revisar los clientes: $e');
+      }
+      try {
+        await widget.repositorio.guardarClientes([cliente]);
+        if (mounted) _avisar('Cliente guardado.');
+      } catch (e) {
+        debugPrint('No se pudo guardar el cliente: $e');
+        if (mounted) _avisar('No se pudo guardar el cliente.');
+      }
+    } finally {
+      _abriendoFormulario = false;
+    }
+  }
+
   Future<void> _agregarPedido() async {
     var clientes = <Cliente>[];
     try {
@@ -275,6 +308,11 @@ class _PantallaVendedorState extends State<PantallaVendedor> {
         backgroundColor: azulActiva,
         foregroundColor: Colors.white,
         actions: [
+          IconButton(
+            tooltip: 'Nuevo cliente',
+            onPressed: _nuevoCliente,
+            icon: const Icon(Icons.person_add_outlined),
+          ),
           IconButton(
             tooltip: 'Actualizar',
             onPressed: _cargar,
