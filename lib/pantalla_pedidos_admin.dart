@@ -3,11 +3,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 
+import 'descarga_archivo.dart' if (dart.library.js) 'descarga_archivo_web.dart';
 import 'directions_service.dart';
 import 'models/cliente.dart';
+import 'models/facturas.dart';
 import 'models/pedido.dart';
 import 'pantalla_vendedor.dart' show resumenCierre;
 import 'services/pedidos_service.dart';
+import 'widgets/facturas_admin.dart';
 import 'widgets/formulario_pedido.dart';
 import 'widgets/importar_clientes.dart';
 import 'widgets/repartidores_en_ruta.dart';
@@ -24,6 +27,7 @@ class PantallaPedidosAdmin extends StatefulWidget {
     this.actions,
     this.ubicar,
     this.ahora,
+    this.descargar,
   });
 
   final PedidosRepository repositorio;
@@ -37,6 +41,9 @@ class PantallaPedidosAdmin extends StatefulWidget {
   /// las pruebas.
   final Future<LatLng?> Function(String direccion)? ubicar;
   final DateTime Function()? ahora;
+
+  /// Guarda un archivo en el equipo; se reemplaza en las pruebas.
+  final Future<bool> Function(String nombre, String contenido)? descargar;
 
   @override
   State<PantallaPedidosAdmin> createState() => _PantallaPedidosAdminState();
@@ -229,9 +236,62 @@ class _PantallaPedidosAdminState extends State<PantallaPedidosAdmin> {
     await _cargar();
   }
 
+  /// Marca la factura como emitida y, si el cliente no tenia sus datos de
+  /// factura, se los guarda con los que anoto el vendedor.
+  Future<void> _marcarFacturada(Pedido pedido, bool facturada) async {
+    try {
+      await widget.repositorio.marcarFacturada(pedido, facturada);
+    } catch (e) {
+      debugPrint('No se pudo marcar la factura: $e');
+      if (mounted) _avisar('No se pudo actualizar la factura.');
+      return;
+    }
+    final datos = pedido.cierre?.factura;
+    if (facturada && datos != null) {
+      try {
+        final id = Cliente.desdePedido(pedido).id;
+        final cliente = (await widget.repositorio.listarClientes())
+            .where((item) => item.id == id)
+            .firstOrNull;
+        if (cliente != null && !cliente.tieneDatosFactura) {
+          await widget.repositorio.actualizarCliente(
+            cliente.conDatosFactura(datos),
+          );
+        }
+      } catch (e) {
+        debugPrint('No se pudieron guardar los datos de factura: $e');
+      }
+    }
+    await _cargar();
+  }
+
+  Future<void> _exportarFacturas(List<Pedido> facturas) async {
+    final contenido = csvFacturas(facturas, _nombreVendedor);
+    final hoy = _ahora;
+    String dos(int n) => n.toString().padLeft(2, '0');
+    final nombre = 'facturas_${hoy.year}-${dos(hoy.month)}-${dos(hoy.day)}.csv';
+    bool guardado;
+    try {
+      guardado = await (widget.descargar ?? descargarArchivo)(
+        nombre,
+        contenido,
+      );
+    } catch (e) {
+      debugPrint('No se pudo descargar el archivo: $e');
+      guardado = false;
+    }
+    if (!mounted) return;
+    _avisar(
+      guardado
+          ? 'Se descargó $nombre.'
+          : 'La descarga solo funciona desde el navegador.',
+    );
+  }
+
   String _nombreVendedor(String email) {
+    email = email.toLowerCase().trim();
     for (final vendedor in _vendedores) {
-      if (vendedor['correo']?.toLowerCase() == email) {
+      if (vendedor['correo']?.toLowerCase().trim() == email) {
         return vendedor['nombre'] ?? email;
       }
     }
@@ -240,12 +300,9 @@ class _PantallaPedidosAdminState extends State<PantallaPedidosAdmin> {
 
   @override
   Widget build(BuildContext context) {
-    final completados = _pedidos.where((p) => p.completado).toList()
-      ..sort((a, b) {
-        final fechaA = a.fechaCompletado ?? a.fechaCreacion;
-        final fechaB = b.fechaCompletado ?? b.fechaCreacion;
-        return fechaB.compareTo(fechaA);
-      });
+    final completados = _pedidos.where((p) => p.completado).toList();
+    final boletas = boletasDe(completados);
+    final facturas = facturasDe(completados);
     final avances = avancePorRepartidor(
       vendedores: _vendedores,
       pedidos: _pedidos,
@@ -254,7 +311,7 @@ class _PantallaPedidosAdminState extends State<PantallaPedidosAdmin> {
     );
 
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Pedidos y repartidores'),
@@ -279,7 +336,8 @@ class _PantallaPedidosAdminState extends State<PantallaPedidosAdmin> {
             indicatorColor: Colors.white,
             tabs: [
               const Tab(text: 'En ruta'),
-              Tab(text: 'Completados (${completados.length})'),
+              Tab(text: 'Boletas (${boletas.length})'),
+              Tab(text: 'Facturas (${facturas.length})'),
             ],
           ),
         ),
@@ -308,8 +366,14 @@ class _PantallaPedidosAdminState extends State<PantallaPedidosAdmin> {
                     Center(
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 760),
-                        child: _lista(completados),
+                        child: _lista(boletas),
                       ),
+                    ),
+                    FacturasAdmin(
+                      facturas: facturas,
+                      nombreVendedor: _nombreVendedor,
+                      onMarcar: _marcarFacturada,
+                      onExportar: _exportarFacturas,
                     ),
                   ],
                 ),
@@ -320,7 +384,7 @@ class _PantallaPedidosAdminState extends State<PantallaPedidosAdmin> {
 
   Widget _lista(List<Pedido> pedidos) {
     if (pedidos.isEmpty) {
-      return const Center(child: Text('No hay pedidos.'));
+      return const Center(child: Text('No hay boletas.'));
     }
     return ListView.builder(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),

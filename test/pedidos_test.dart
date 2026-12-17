@@ -63,7 +63,7 @@ class _RepositorioConGps extends MemoriaPedidosRepository {
 }
 
 /// Ana entrego 2 hoy (la ultima, "b", a las 11:30) y le quedan c, d y e.
-/// Hay ademas un pedido de ayer, que solo sale en Completados.
+/// Hay ademas un pedido de ayer, que solo sale en Boletas.
 Future<MemoriaPedidosRepository> _abrirAdmin(
   WidgetTester tester, {
   Ubicacion? gps,
@@ -700,7 +700,7 @@ void main() {
   testWidgets('los completados siguen en su propia pestaña', (tester) async {
     await _abrirAdmin(tester);
 
-    await tester.tap(find.text('Completados (3)'));
+    await tester.tap(find.text('Boletas (3)'));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('Cliente viejo'), findsOneWidget);

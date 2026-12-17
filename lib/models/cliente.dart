@@ -7,6 +7,9 @@ class Cliente {
     required this.zona,
     required this.telefono,
     this.notas = '',
+    this.rut = '',
+    this.razonSocial = '',
+    this.giro = '',
   });
 
   final String nombre;
@@ -14,6 +17,14 @@ class Cliente {
   final String zona;
   final String telefono;
   final String notas;
+
+  /// Datos para emitirle facturas; el administrador los completa.
+  final String rut;
+  final String razonSocial;
+  final String giro;
+
+  bool get tieneDatosFactura =>
+      rut.isNotEmpty && razonSocial.isNotEmpty && giro.isNotEmpty;
 
   /// Mismo nombre y direccion es el mismo cliente, sin importar mayusculas,
   /// tildes ni espacios.
@@ -25,6 +36,21 @@ class Cliente {
     zona: zona,
     telefono: telefono,
     notas: notas,
+    rut: rut,
+    razonSocial: razonSocial,
+    giro: giro,
+  );
+
+  /// Completa lo que falte con los datos de factura de [datos].
+  Cliente conDatosFactura(DatosFactura datos) => Cliente(
+    nombre: nombre,
+    direccion: direccion,
+    zona: zona,
+    telefono: telefono,
+    notas: notas,
+    rut: rut.isEmpty ? datos.rut : rut,
+    razonSocial: razonSocial.isEmpty ? datos.razonSocial : razonSocial,
+    giro: giro.isEmpty ? datos.giro : giro,
   );
 
   bool coincide(String texto) {
@@ -47,6 +73,9 @@ class Cliente {
     zona: fila['zona']?.toString() ?? '',
     telefono: fila['telefono']?.toString() ?? '',
     notas: fila['notas']?.toString() ?? '',
+    rut: fila['rut']?.toString() ?? '',
+    razonSocial: fila['razon_social']?.toString() ?? '',
+    giro: fila['giro']?.toString() ?? '',
   );
 
   Map<String, dynamic> aFila() => {
@@ -57,6 +86,10 @@ class Cliente {
     'telefono': telefono,
     // Sin notas no se envia la columna: asi no se borran las guardadas.
     if (notas.isNotEmpty) 'notas': notas,
+    // Igual con los datos de factura: solo viajan cuando se escribieron.
+    if (rut.isNotEmpty) 'rut': rut,
+    if (razonSocial.isNotEmpty) 'razon_social': razonSocial,
+    if (giro.isNotEmpty) 'giro': giro,
   };
 }
 

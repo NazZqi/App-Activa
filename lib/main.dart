@@ -121,45 +121,6 @@ Future<Map<String, String>?> _cargarEmpresaVinculada() async {
   return null;
 }
 
-Future<void> _guardarEmpresaVinculada(Map<String, String> empresa) async {
-  try {
-    if (!supabaseRest.isConfigured) {
-      return;
-    }
-
-    final user = AppAuth.instance.currentUser;
-    final email = user?.email.toLowerCase().trim();
-    final uid = user?.uid;
-    final rut = empresa['rut']?.trim();
-    final empresaKey = rut != null && rut.isNotEmpty
-        ? rut
-        : (email?.isNotEmpty == true
-              ? email!
-              : uid ?? DateTime.now().microsecondsSinceEpoch.toString());
-
-    await supabaseRest.upsert('empresas', {
-      'id': empresaKey,
-      ...empresa,
-      'actualizado': DateTime.now().toIso8601String(),
-    }, onConflict: 'id');
-
-    final identificadores = [
-      email,
-      uid,
-    ].whereType<String>().where((id) => id.isNotEmpty).toSet();
-
-    for (final identificador in identificadores) {
-      await supabaseRest.upsert('usuarios_empresas', {
-        'id': identificador,
-        'empresa_key': empresaKey,
-        'actualizado': DateTime.now().toIso8601String(),
-      }, onConflict: 'id');
-    }
-  } catch (error) {
-    debugPrint('Error al guardar la empresa en Supabase: $error');
-  }
-}
-
 class _RutInputFormatter extends TextInputFormatter {
   static final _caracteresValidos = RegExp(r'[^0-9kK]');
 
@@ -385,8 +346,9 @@ class _RuteandoAppState extends State<RuteandoApp> {
             const PantallaProtegidaAdmin(pantalla: PantallaRuta()),
         '/inventario': (context) =>
             const PantallaProtegidaAdmin(pantalla: PantallaInventario()),
+        // La empresa recibe su cuenta de administrador: ya no se registra.
         '/empresa': (context) =>
-            const PantallaProtegidaAdmin(pantalla: PantallaRegistroEmpresa()),
+            const PantallaProtegidaAdmin(pantalla: PantallaPrincipal()),
         '/pedidos': _pantallaPedidosAdmin,
         // Pantallas antiguas que ahora son parte de Pedidos: los enlaces
         // guardados siguen funcionando.
@@ -475,7 +437,6 @@ class _FondoGlobalApp extends StatelessWidget {
   static const Map<String, String> _fondosPorRuta = {
     '/login': 'imagenes/login.png',
     '/repartidores': 'imagenes/repartidores.png',
-    '/empresa': 'imagenes/empresas.png',
     '/inventario': 'imagenes/inventario.png',
     '/perfil': 'imagenes/perfil.png',
   };
@@ -671,7 +632,7 @@ class _PantallaPrincipalState extends State<PantallaPrincipal> {
   void initState() {
     super.initState();
     _empresaFuture = _cargarEmpresaVinculada();
-    _resumenFuture = _DashboardResumen.cargar(_empresaFuture);
+    _resumenFuture = _DashboardResumen.cargar();
   }
 
   void _abrirRutaInicio(BuildContext context, String routeName) {
@@ -692,12 +653,6 @@ class _PantallaPrincipalState extends State<PantallaPrincipal> {
     liberarFocoPlataforma();
     Navigator.pop(context);
     Navigator.of(context).pushReplacementNamed('/rutas');
-  }
-
-  Future<void> _abrirRegistroEmpresa(BuildContext context) async {
-    liberarFocoPlataforma();
-    Navigator.pop(context);
-    await Navigator.of(context).pushReplacementNamed('/empresa');
   }
 
   @override
@@ -821,11 +776,6 @@ class _PantallaPrincipalState extends State<PantallaPrincipal> {
                   Navigator.of(context).pushReplacementNamed('/inventario');
                 },
               ),
-              ListTile(
-                leading: const Icon(Icons.business_outlined),
-                title: const Text('Empresas'),
-                onTap: () => _abrirRegistroEmpresa(context),
-              ),
             ],
           ),
         ),
@@ -886,23 +836,18 @@ class _DashboardResumen {
     required this.entregasEnCurso,
     required this.repartidoresActivos,
     required this.productosEnInventario,
-    required this.empresasVinculadas,
   });
 
   final int rutasActivas;
   final int entregasEnCurso;
   final int repartidoresActivos;
   final int productosEnInventario;
-  final int empresasVinculadas;
 
-  static Future<_DashboardResumen> cargar(
-    Future<Map<String, String>?> empresaFuture,
-  ) async {
+  static Future<_DashboardResumen> cargar() async {
     var rutasActivas = 0;
     var entregasEnCurso = 0;
     var repartidoresActivos = 0;
     var productosEnInventario = 0;
-    var empresasVinculadas = 0;
 
     try {
       final pendientes = (await SupabasePedidosRepository().listar())
@@ -933,23 +878,11 @@ class _DashboardResumen {
       debugPrint('No se pudo cargar resumen de inventario: $error');
     }
 
-    try {
-      final empresas = await supabaseRest.select('empresas');
-      empresasVinculadas = empresas.isNotEmpty
-          ? empresas.length
-          : (await empresaFuture) == null
-          ? 0
-          : 1;
-    } catch (error) {
-      debugPrint('No se pudo cargar resumen de empresas: $error');
-    }
-
     return _DashboardResumen(
       rutasActivas: rutasActivas,
       entregasEnCurso: entregasEnCurso,
       repartidoresActivos: repartidoresActivos,
       productosEnInventario: productosEnInventario,
-      empresasVinculadas: empresasVinculadas,
     );
   }
 }
@@ -1102,13 +1035,6 @@ class _InicioSidebar extends StatelessWidget {
                     height: itemHeight,
                     compacto: compacto,
                     onTap: () => onAbrirRuta('/inventario'),
-                  ),
-                  _InicioSidebarItem(
-                    icon: Icons.business_outlined,
-                    title: 'Empresas',
-                    height: itemHeight,
-                    compacto: compacto,
-                    onTap: () => onAbrirRuta('/empresa'),
                   ),
                   const SizedBox(height: 8),
                   const Divider(color: Color(0x35FFFFFF), height: 1),
@@ -1390,7 +1316,6 @@ class _InicioAccesosRapidos extends StatelessWidget {
                 entregasEnCurso: 0,
                 repartidoresActivos: 0,
                 productosEnInventario: 0,
-                empresasVinculadas: 0,
               );
 
           final tarjetas = [
@@ -1421,13 +1346,6 @@ class _InicioAccesosRapidos extends StatelessWidget {
               valor: resumen.productosEnInventario,
               accion: 'Ver inventario',
               onTap: () => onAbrirRuta('/inventario'),
-            ),
-            _ResumenDashboardCard(
-              icon: Icons.business_outlined,
-              titulo: 'Empresas vinculadas',
-              valor: resumen.empresasVinculadas,
-              accion: 'Ver empresas',
-              onTap: () => onAbrirRuta('/empresa'),
             ),
           ];
 
@@ -2431,314 +2349,6 @@ class _PantallaConductoresState extends State<PantallaConductores> {
           );
         }),
       ],
-    );
-  }
-}
-
-class PantallaRegistroEmpresa extends StatefulWidget {
-  const PantallaRegistroEmpresa({super.key});
-
-  @override
-  State<PantallaRegistroEmpresa> createState() =>
-      _PantallaRegistroEmpresaState();
-}
-
-class _PantallaRegistroEmpresaState extends State<PantallaRegistroEmpresa> {
-  final _formKey = GlobalKey<FormState>();
-  final _nombreController = TextEditingController();
-  final _rutController = TextEditingController();
-  final _correoController = TextEditingController();
-  final _telefonoController = TextEditingController();
-
-  Map<String, String>? _empresaGuardada;
-  String? _mensajeError;
-  String? _mensajeExito;
-  bool _cargandoEmpresa = true;
-  bool _editandoEmpresa = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _cargarEmpresaRegistrada();
-  }
-
-  @override
-  void dispose() {
-    _nombreController.dispose();
-    _rutController.dispose();
-    _correoController.dispose();
-    _telefonoController.dispose();
-    super.dispose();
-  }
-
-  String? _validarRequerido(String? valor) {
-    if (valor == null || valor.trim().isEmpty) {
-      return 'Campo obligatorio';
-    }
-
-    return null;
-  }
-
-  String? _validarRut(String? valor) {
-    final requerido = _validarRequerido(valor);
-    if (requerido != null) {
-      return requerido;
-    }
-
-    final rutValido = RegExp(
-      r'^\d{1,2}\.\d{3}\.\d{3}-[\dK]$',
-    ).hasMatch(valor!.trim().toUpperCase());
-
-    if (!rutValido) {
-      return 'El RUT debe tener formato XX.XXX.XXX-X o X.XXX.XXX-X';
-    }
-
-    return null;
-  }
-
-  String? _validarCorreo(String? valor) {
-    final requerido = _validarRequerido(valor);
-    if (requerido != null) {
-      return requerido;
-    }
-
-    final correo = valor!.trim();
-    final partes = correo.split('@');
-
-    if (partes.length != 2 ||
-        partes.any((parte) => parte.isEmpty) ||
-        correo.contains(' ')) {
-      return 'Ingresa un correo con un solo dominio valido';
-    }
-
-    final dominioValido = RegExp(
-      r'^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$',
-    ).hasMatch(partes.last);
-
-    if (!dominioValido) {
-      return 'Ingresa un correo con un solo dominio valido';
-    }
-
-    return null;
-  }
-
-  Future<void> _cargarEmpresaRegistrada() async {
-    final empresa = await _cargarEmpresaVinculada();
-
-    if (!mounted) {
-      return;
-    }
-
-    setState(() {
-      _cargandoEmpresa = false;
-      _empresaGuardada = empresa;
-      _editandoEmpresa = false;
-      if (empresa == null) {
-        return;
-      }
-
-      _nombreController.text = empresa['nombre'] ?? '';
-      _rutController.text = empresa['rut'] ?? '';
-      _correoController.text = empresa['correo'] ?? '';
-      _telefonoController.text = TelefonoFormatter.formatearParaMostrar(
-        empresa['telefono'] ?? '',
-      );
-    });
-  }
-
-  Future<void> _registrarEmpresa() async {
-    if (!_formKey.currentState!.validate()) {
-      setState(() {
-        _mensajeError = 'Debe completar todos los campos obligatorios.';
-        _mensajeExito = null;
-      });
-      return;
-    }
-
-    final empresa = {
-      'nombre': _nombreController.text.trim(),
-      'rut': _rutController.text.trim(),
-      'correo': _correoController.text.trim(),
-      'telefono': TelefonoFormatter.normalizar(_telefonoController.text),
-    };
-
-    await _guardarEmpresaVinculada(empresa);
-
-    if (!mounted) {
-      return;
-    }
-
-    setState(() {
-      final esActualizacion = _empresaGuardada != null;
-      _empresaGuardada = empresa;
-      _editandoEmpresa = false;
-      _mensajeError = null;
-      _mensajeExito = esActualizacion
-          ? 'Empresa actualizada correctamente.'
-          : 'Empresa registrada correctamente.';
-    });
-  }
-
-  void _editarEmpresa() {
-    setState(() {
-      _editandoEmpresa = true;
-      _mensajeError = null;
-      _mensajeExito = null;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final mostrarFormulario = _empresaGuardada == null || _editandoEmpresa;
-
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Registro de empresa'),
-        backgroundColor: azulActiva,
-        foregroundColor: Colors.white,
-        actions: _accionesAdmin(context),
-      ),
-      drawer: _buildMenuDrawer(context, currentRoute: '/empresa'),
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460),
-              child: _cargandoEmpresa
-                  ? const Center(child: CircularProgressIndicator())
-                  : mostrarFormulario
-                  ? _buildFormularioEmpresa()
-                  : _buildEmpresaRegistrada(),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildEmpresaRegistrada() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Icon(
-          Icons.business_outlined,
-          size: 72,
-          color: Theme.of(context).colorScheme.primary,
-        ),
-        const SizedBox(height: 24),
-        _EmpresaVinculadaCard(empresa: _empresaGuardada!),
-        const SizedBox(height: 16),
-        FilledButton.icon(
-          onPressed: _editarEmpresa,
-          icon: const Icon(Icons.edit_outlined),
-          label: const Text(
-            'Editar informacion',
-            style: TextStyle(fontSize: 16),
-          ),
-          style: FilledButton.styleFrom(
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            backgroundColor: azulActivaMedio,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildFormularioEmpresa() {
-    final esEdicion = _empresaGuardada != null;
-
-    return Form(
-      key: _formKey,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Icon(
-            Icons.business_outlined,
-            size: 72,
-            color: Theme.of(context).colorScheme.primary,
-          ),
-          const SizedBox(height: 24),
-          Text(
-            esEdicion ? 'Editar empresa' : 'Datos de la empresa',
-            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 16),
-          TextFormField(
-            controller: _nombreController,
-            decoration: const InputDecoration(
-              labelText: 'Nombre de empresa',
-              prefixIcon: Icon(Icons.apartment),
-            ),
-            textInputAction: TextInputAction.next,
-            validator: _validarRequerido,
-          ),
-          const SizedBox(height: 16),
-          TextFormField(
-            controller: _rutController,
-            decoration: const InputDecoration(
-              labelText: 'RUT',
-              prefixIcon: Icon(Icons.badge_outlined),
-            ),
-            inputFormatters: [_RutInputFormatter()],
-            textInputAction: TextInputAction.next,
-            validator: _validarRut,
-          ),
-          const SizedBox(height: 16),
-          TextFormField(
-            controller: _correoController,
-            decoration: const InputDecoration(
-              labelText: 'Correo de contacto',
-              prefixIcon: Icon(Icons.email_outlined),
-            ),
-            keyboardType: TextInputType.emailAddress,
-            textInputAction: TextInputAction.next,
-            validator: _validarCorreo,
-          ),
-          const SizedBox(height: 16),
-          TelefonoFormField(
-            controller: _telefonoController,
-            labelText: 'Telefono de contacto',
-          ),
-          const SizedBox(height: 20),
-          if (_mensajeError != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Text(
-                _mensajeError!,
-                style: const TextStyle(
-                  color: Colors.red,
-                  fontWeight: FontWeight.bold,
-                ),
-                textAlign: TextAlign.center,
-              ),
-            ),
-          if (_mensajeExito != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Text(
-                _mensajeExito!,
-                style: TextStyle(
-                  color: verdeExito(context),
-                  fontWeight: FontWeight.bold,
-                ),
-                textAlign: TextAlign.center,
-              ),
-            ),
-          FilledButton.icon(
-            onPressed: _registrarEmpresa,
-            icon: const Icon(Icons.save_outlined),
-            label: Text(
-              esEdicion ? 'Guardar cambios' : 'Registrar empresa',
-              style: const TextStyle(fontSize: 16),
-            ),
-            style: FilledButton.styleFrom(
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              backgroundColor: azulActivaMedio,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

@@ -6,7 +6,10 @@ import 'package:url_launcher/url_launcher.dart';
 import 'location_service.dart' if (dart.library.js) 'location_service_web.dart';
 import 'models/cliente.dart';
 import 'models/pedido.dart';
+import 'models/producto_inventario.dart';
+import 'services/cargas_service.dart';
 import 'services/pedidos_service.dart';
+import 'widgets/carga_vendedor_dialog.dart';
 import 'widgets/completar_pedido.dart';
 import 'widgets/formulario_cliente.dart';
 import 'widgets/formulario_pedido.dart';
@@ -44,9 +47,13 @@ class PantallaVendedor extends StatefulWidget {
     this.drawer,
     this.actions,
     this.ubicar,
+    this.cargas,
   });
 
   final PedidosRepository repositorio;
+
+  /// Productos y carga del camion; sin indicar usa Supabase.
+  final CargasRepository? cargas;
   final String vendedorEmail;
   final String nombre;
   final Widget? drawer;
@@ -60,6 +67,8 @@ class PantallaVendedor extends StatefulWidget {
 }
 
 class _PantallaVendedorState extends State<PantallaVendedor> {
+  late final CargasRepository _cargasRepo =
+      widget.cargas ?? SupabaseCargasRepository();
   List<Pedido> _ruta = [];
   List<Pedido> _completadosHoy = [];
   bool _cargando = true;
@@ -211,8 +220,58 @@ class _PantallaVendedorState extends State<PantallaVendedor> {
     await _guardarRuta(ruta);
   }
 
+  Future<void> _abrirCarga() {
+    return abrirCargaVendedor(
+      context,
+      cargas: _cargasRepo,
+      pedidos: widget.repositorio,
+      vendedorEmail: widget.vendedorEmail,
+    );
+  }
+
   Future<void> _completar(Pedido pedido) async {
-    final cierre = await pedirCierrePedido(context, pedido);
+    // Sin productos o sin la ficha del cliente igual se puede cerrar la venta.
+    var productos = <ProductoInventario>[];
+    String? sugerido;
+    DatosFactura? datosCliente;
+    try {
+      productos = await _cargasRepo.listarProductos().timeout(
+        const Duration(seconds: 5),
+      );
+      final cargas = await _cargasRepo
+          .cargasDelDia(DateTime.now(), vendedorEmail: widget.vendedorEmail)
+          .timeout(const Duration(seconds: 5));
+      final masCargado = [...cargas]
+        ..sort((a, b) => b.cargados.compareTo(a.cargados));
+      if (masCargado.isNotEmpty && masCargado.first.cargados > 0) {
+        sugerido = masCargado.first.productoId;
+      }
+    } catch (e) {
+      debugPrint('No se pudieron cargar los productos: $e');
+    }
+    try {
+      final id = Cliente.desdePedido(pedido).id;
+      final cliente = (await widget.repositorio.listarClientes().timeout(
+        const Duration(seconds: 5),
+      )).where((item) => item.id == id).firstOrNull;
+      if (cliente != null && cliente.tieneDatosFactura) {
+        datosCliente = DatosFactura(
+          rut: cliente.rut,
+          razonSocial: cliente.razonSocial,
+          giro: cliente.giro,
+        );
+      }
+    } catch (e) {
+      debugPrint('No se pudo leer la ficha del cliente: $e');
+    }
+    if (!mounted) return;
+    final cierre = await pedirCierrePedido(
+      context,
+      pedido,
+      productos: productos,
+      productoSugeridoId: sugerido,
+      datosCliente: datosCliente,
+    );
     if (cierre == null || !mounted) return;
     await _ejecutar(
       () => widget.repositorio.completar(pedido, cierre),
@@ -385,6 +444,17 @@ class _PantallaVendedorState extends State<PantallaVendedor> {
               ),
             ),
           ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+          child: OutlinedButton.icon(
+            onPressed: _abrirCarga,
+            icon: const Icon(Icons.local_shipping_outlined),
+            label: const Text('Mi carga de hoy'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(44),
+            ),
+          ),
+        ),
         if (_guardando) const LinearProgressIndicator(),
         Expanded(
           child: ReorderableListView.builder(
@@ -546,6 +616,12 @@ class _PantallaVendedorState extends State<PantallaVendedor> {
   }
 }
 
-String resumenCierre(CierrePedido cierre) =>
-    '${cierre.bidones} bidones · ${formatearPesos(cierre.precio)} · '
-    '${cierre.documento.etiqueta} · ${cierre.formaPago.etiqueta}';
+String resumenCierre(CierrePedido cierre) {
+  final entregado = cierre.productos.isEmpty
+      ? '${cierre.bidones} bidones'
+      : cierre.productos
+            .map((linea) => '${linea.cantidad} × ${linea.nombre}')
+            .join(', ');
+  return '$entregado · ${formatearPesos(cierre.precio)} · '
+      '${cierre.documento.etiqueta} · ${cierre.formaPago.etiqueta}';
+}

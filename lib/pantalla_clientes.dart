@@ -302,6 +302,10 @@ class _DetalleCliente extends StatelessWidget {
               Text('${cliente.direccion}, ${cliente.zona}'),
               Text(cliente.telefono),
               if (cliente.notas.isNotEmpty) Text('Notas: ${cliente.notas}'),
+              if (cliente.rut.isNotEmpty) Text('RUT: ${cliente.rut}'),
+              if (cliente.razonSocial.isNotEmpty)
+                Text('Razón social: ${cliente.razonSocial}'),
+              if (cliente.giro.isNotEmpty) Text('Giro: ${cliente.giro}'),
               const SizedBox(height: 12),
               Text(
                 'Compras (${compras.length})',

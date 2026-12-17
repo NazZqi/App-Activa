@@ -391,6 +391,18 @@ create table if not exists public.pedidos (
 create index if not exists pedidos_vendedor_idx
   on public.pedidos (vendedor_email, estado);
 
+-- Lo que se entrego en la venta, por producto: [{id, nombre, cantidad}].
+alter table public.pedidos add column if not exists productos jsonb
+  not null default '[]'::jsonb;
+
+-- Datos que el vendedor anota cuando el cliente pide factura, y si el
+-- administrador ya la emitio.
+alter table public.pedidos add column if not exists factura_rut text;
+alter table public.pedidos add column if not exists factura_razon_social text;
+alter table public.pedidos add column if not exists factura_giro text;
+alter table public.pedidos add column if not exists facturada boolean
+  not null default false;
+
 create or replace function public.ruteando_es_vendedor_activo()
 returns boolean
 language sql
@@ -461,7 +473,11 @@ create policy "pedidos_vendedor_cambio" on public.pedidos
     and vendedor_email = public.ruteando_usuario_email()
     and estado = 'pendiente'
   )
-  with check (vendedor_email = public.ruteando_usuario_email());
+  -- Marcar una venta como facturada es cosa del administrador.
+  with check (
+    vendedor_email = public.ruteando_usuario_email()
+    and facturada = false
+  );
 
 -- Ultima posicion de cada vendedor, para armar la ruta desde donde esta.
 create table if not exists public.ubicaciones_vendedores (
@@ -528,3 +544,58 @@ drop policy if exists "clientes_vendedor_alta" on public.clientes;
 create policy "clientes_vendedor_alta" on public.clientes
   for insert to authenticated
   with check (public.ruteando_es_vendedor_activo());
+
+-- Datos para emitirle facturas a un cliente (los completa el administrador).
+alter table public.clientes add column if not exists rut text not null default '';
+alter table public.clientes add column if not exists razon_social text
+  not null default '';
+alter table public.clientes add column if not exists giro text not null default '';
+
+-- ============================================================
+-- CARGA DEL CAMION (lo que cada vendedor se lleva, por producto y dia)
+-- ============================================================
+
+create table if not exists public.cargas_vendedor (
+  id text primary key, -- correo_fecha_producto
+  vendedor_email text not null,
+  fecha date not null,
+  producto_id text not null,
+  producto_nombre text not null default '',
+  cargados integer not null default 0 check (cargados >= 0),
+  retornados integer not null default 0 check (retornados >= 0),
+  danados integer not null default 0 check (danados >= 0),
+  actualizado timestamptz not null default now()
+);
+
+create index if not exists cargas_vendedor_fecha_idx
+  on public.cargas_vendedor (fecha, vendedor_email);
+
+grant select, insert, update, delete on public.cargas_vendedor to authenticated;
+alter table public.cargas_vendedor enable row level security;
+
+drop policy if exists "cargas_admin_total" on public.cargas_vendedor;
+create policy "cargas_admin_total" on public.cargas_vendedor
+  for all to authenticated
+  using (public.ruteando_es_admin())
+  with check (public.ruteando_es_admin());
+
+-- Cada vendedor declara y corrige solo su propia carga.
+drop policy if exists "cargas_vendedor_propia" on public.cargas_vendedor;
+create policy "cargas_vendedor_propia" on public.cargas_vendedor
+  for all to authenticated
+  using (
+    public.ruteando_es_vendedor_activo()
+    and vendedor_email = public.ruteando_usuario_email()
+  )
+  with check (
+    public.ruteando_es_vendedor_activo()
+    and vendedor_email = public.ruteando_usuario_email()
+  );
+
+-- El vendedor elige de los productos que creo el administrador.
+drop policy if exists "inventario_productos_vendedor_lectura"
+  on public.inventario_productos;
+create policy "inventario_productos_vendedor_lectura"
+  on public.inventario_productos
+  for select to authenticated
+  using (public.ruteando_es_vendedor_activo());
