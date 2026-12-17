@@ -3,6 +3,7 @@ import 'dart:async';
 import '../models/movimiento_inventario.dart';
 import '../models/producto_inventario.dart';
 import '../persistencia_rutas.dart';
+import 'supabase_auth_service.dart';
 import 'supabase_rest_service.dart';
 
 class InventarioService {
@@ -63,22 +64,21 @@ class InventarioService {
     _notificarCambios();
   }
 
-  Future<void> actualizarProducto(ProductoInventario producto) async {
-    final actualizado = producto.copyWith(actualizadoEn: DateTime.now());
-    final empresaKey = await empresaOperativaKey();
-    final rows = await supabaseRest.update(
-      'inventario_productos',
-      _productoPayload(actualizado),
-      filters: {
-        'empresa_key': SupabaseConfig.eq(empresaKey),
-        'id': SupabaseConfig.eq(actualizado.id),
-      },
-    );
-
-    if (rows.isEmpty) {
-      throw StateError('No se encontro el producto para actualizar.');
-    }
-
+  /// Si cambia el stock, la base anota un "Ajuste" en la misma transaccion:
+  /// ningun cambio de stock queda sin movimiento.
+  Future<void> actualizarProducto(
+    ProductoInventario producto, {
+    String responsable = '',
+    String email = '',
+  }) async {
+    await _rpc('ruteando_actualizar_producto', {
+      'p_empresa_key': await empresaOperativaKey(),
+      'p_producto': _productoPayload(producto),
+      'p_responsable': responsable,
+      'p_email': email.isNotEmpty
+          ? email
+          : supabaseAuth.currentUser?.email.toLowerCase() ?? '',
+    });
     _notificarCambios();
   }
 
@@ -89,37 +89,14 @@ class InventarioService {
         'empresa_key': SupabaseConfig.eq(await empresaOperativaKey()),
         'id': SupabaseConfig.eq(id),
       },
+      estricto: true,
     );
     _notificarCambios();
   }
 
+  /// El stock se calcula y guarda en la base en una sola transaccion: dos
+  /// administradores a la vez no se pisan.
   Future<void> registrarMovimiento(MovimientoInventario movimiento) async {
-    final productos = await _cargarProductos();
-    final index = productos.indexWhere(
-      (producto) => producto.id == movimiento.productoId,
-    );
-    if (index < 0) {
-      throw StateError('El producto seleccionado no existe.');
-    }
-
-    final producto = productos[index];
-    final nuevoStock = _calcularNuevoStock(
-      stockActual: producto.stockActual,
-      tipo: movimiento.tipo,
-      cantidad: movimiento.cantidad,
-    );
-    if (nuevoStock < 0) {
-      throw StateError('El movimiento dejaria el stock en negativo.');
-    }
-
-    await _guardarProducto(
-      producto.copyWith(
-        stockActual: nuevoStock,
-        estado: _estadoParaStock(nuevoStock),
-        actualizadoEn: DateTime.now(),
-      ),
-    );
-
     final guardado = MovimientoInventario(
       id: 'movimiento_${DateTime.now().microsecondsSinceEpoch}',
       productoId: movimiento.productoId,
@@ -132,9 +109,9 @@ class InventarioService {
       fecha: DateTime.now(),
     );
 
-    await supabaseRest.insert('inventario_movimientos', {
-      'empresa_key': await empresaOperativaKey(),
-      ...guardado.toMap(),
+    await _rpc('ruteando_registrar_movimiento', {
+      'p_empresa_key': await empresaOperativaKey(),
+      'p_movimiento': guardado.toMap(),
     });
     _notificarCambios();
   }
@@ -144,41 +121,20 @@ class InventarioService {
       throw StateError('El movimiento seleccionado no tiene identificador.');
     }
 
-    final productos = await _cargarProductos();
-    final index = productos.indexWhere(
-      (producto) => producto.id == movimiento.productoId,
-    );
-
-    if (index >= 0 && movimiento.tipo != 'Ajuste') {
-      final producto = productos[index];
-      final nuevoStock = _calcularStockAlEliminarMovimiento(
-        stockActual: producto.stockActual,
-        tipo: movimiento.tipo,
-        cantidad: movimiento.cantidad,
-      );
-      if (nuevoStock < 0) {
-        throw StateError(
-          'Eliminar el movimiento dejaria el stock en negativo.',
-        );
-      }
-
-      await _guardarProducto(
-        producto.copyWith(
-          stockActual: nuevoStock,
-          estado: _estadoParaStock(nuevoStock),
-          actualizadoEn: DateTime.now(),
-        ),
-      );
-    }
-
-    await supabaseRest.delete(
-      'inventario_movimientos',
-      filters: {
-        'empresa_key': SupabaseConfig.eq(await empresaOperativaKey()),
-        'id': SupabaseConfig.eq(movimiento.id),
-      },
-    );
+    await _rpc('ruteando_eliminar_movimiento', {
+      'p_empresa_key': await empresaOperativaKey(),
+      'p_id': movimiento.id,
+    });
     _notificarCambios();
+  }
+
+  Future<void> _rpc(String funcion, Map<String, dynamic> parametros) async {
+    try {
+      await supabaseRest.rpc(funcion, parametros);
+    } on SupabaseRestException catch (e) {
+      // El mensaje de la base ya viene en castellano para el usuario.
+      throw StateError(e.message);
+    }
   }
 
   Future<List<ProductoInventario>> _cargarProductos() async {
@@ -222,50 +178,6 @@ class InventarioService {
       'estado': producto.estadoCalculado,
       'actualizado': DateTime.now().toIso8601String(),
     };
-  }
-
-  int _calcularNuevoStock({
-    required int stockActual,
-    required String tipo,
-    required int cantidad,
-  }) {
-    if (tipo == 'Entrada' || tipo == 'Devolucion') {
-      return stockActual + cantidad;
-    }
-
-    if (tipo == 'Salida' || tipo == 'Dano' || tipo == 'Perdida') {
-      return stockActual - cantidad;
-    }
-
-    return cantidad;
-  }
-
-  int _calcularStockAlEliminarMovimiento({
-    required int stockActual,
-    required String tipo,
-    required int cantidad,
-  }) {
-    if (tipo == 'Entrada' || tipo == 'Devolucion') {
-      return stockActual - cantidad;
-    }
-
-    if (tipo == 'Salida' || tipo == 'Dano' || tipo == 'Perdida') {
-      return stockActual + cantidad;
-    }
-
-    return stockActual;
-  }
-
-  String _estadoParaStock(int stockActual) {
-    if (stockActual == 0) {
-      return 'No disponible';
-    }
-
-    if (stockActual <= ProductoInventario.limiteStockBajo) {
-      return 'Stock bajo';
-    }
-
-    return 'Disponible';
   }
 
   void _notificarCambios() {

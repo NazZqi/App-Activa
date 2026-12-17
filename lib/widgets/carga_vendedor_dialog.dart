@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../models/carga_vendedor.dart';
 import '../models/producto_inventario.dart';
 import '../services/cargas_service.dart';
+import '../services/supabase_rest_service.dart';
 import '../services/pedidos_service.dart';
 
 /// Un vendedor que el administrador puede elegir.
@@ -209,7 +210,12 @@ class _CargaVendedorDialogState extends State<_CargaVendedorDialog> {
       if (mounted) {
         setState(() {
           _guardando = false;
-          _error = 'No se pudo guardar la carga. Vuelve a intentarlo.';
+          // La base explica si no alcanza el stock de bodega.
+          final detalle = e is SupabaseRestException
+              ? mensajeDeError(e.body)
+              : null;
+          _error =
+              detalle ?? 'No se pudo guardar la carga. Vuelve a intentarlo.';
         });
       }
     }

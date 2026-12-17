@@ -14,6 +14,7 @@ import 'widgets/completar_pedido.dart';
 import 'widgets/formulario_cliente.dart';
 import 'widgets/formulario_pedido.dart';
 import 'colores.dart';
+import 'app_visible.dart';
 
 /// Paradas que Google Maps acepta en un enlace: 9 intermedias y el destino.
 const maximoParadasGoogleMaps = 10;
@@ -93,7 +94,7 @@ class _PantallaVendedorState extends State<PantallaVendedor> {
     _compartirUbicacion();
     // Asi aparecen los pedidos que envia el admin sin recargar a mano.
     _refresco = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (!_guardando && !_arrastrando) _cargar();
+      if (!_guardando && !_arrastrando && appVisible()) _cargar();
     });
     // El admin lo sigue casi en vivo mientras esta pantalla este abierta.
     _ubicacionPeriodica = Timer.periodic(

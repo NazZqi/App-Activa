@@ -42,6 +42,8 @@ Future<Map<String, dynamic>?> _cargarRolRow(String identificador) async {
     'roles_usuarios',
     filters: {'id': SupabaseConfig.eq(identificador)},
     limit: 1,
+    // Un fallo de red no puede confundirse con "sin rol": lanza.
+    estricto: true,
   );
   return rows.isNotEmpty ? rows.first : null;
 }
@@ -49,6 +51,17 @@ Future<Map<String, dynamic>?> _cargarRolRow(String identificador) async {
 Future<RolUsuario> cargarRolUsuario({SupabaseAuthUser? user}) async {
   final row = await _cargarRolRow(usuarioRolKey(user: user));
   return RolUsuario.desdeValor(row?['rol']?.toString());
+}
+
+/// Para menus y atajos: ante un error asume el rol con menos permisos.
+Future<RolUsuario> cargarRolUsuarioSinPermisosSiFalla({
+  SupabaseAuthUser? user,
+}) async {
+  try {
+    return await cargarRolUsuario(user: user);
+  } catch (_) {
+    return RolUsuario.repartidor;
+  }
 }
 
 Future<void> guardarRolUsuario(RolUsuario rol, {SupabaseAuthUser? user}) async {
@@ -92,10 +105,9 @@ Future<bool> usuarioDeshabilitado({SupabaseAuthUser? user}) async {
   return row?['deshabilitado'] == true;
 }
 
-Future<void> guardarCambioContrasenaRequerido({
-  required String email,
-  required String contrasenaTemporal,
-}) async {
+/// Marca que el usuario debe cambiar su clave al entrar. La clave temporal
+/// nunca se guarda: el administrador la ve una sola vez al crear la cuenta.
+Future<void> guardarCambioContrasenaRequerido({required String email}) async {
   final identificador = email.toLowerCase().trim();
   if (identificador.isEmpty) {
     return;
@@ -106,7 +118,7 @@ Future<void> guardarCambioContrasenaRequerido({
     'rol': RolUsuario.repartidor.valor,
     'deshabilitado': false,
     'debeCambiarContrasena': true,
-    'contrasenaTemporalVisible': contrasenaTemporal,
+    'contrasenaTemporalVisible': '****',
     'actualizado': DateTime.now().toIso8601String(),
   }, onConflict: 'id');
 }

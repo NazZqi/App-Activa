@@ -19,7 +19,10 @@ enum FormaPago {
   efectivo('efectivo', 'Efectivo'),
   tarjeta('tarjeta', 'Tarjeta'),
   transferencia('transferencia', 'Transferencia'),
-  linkPago('link_pago', 'Link de pago');
+  linkPago('link_pago', 'Link de pago'),
+
+  /// Fiado: se entrega ahora y se cobra despues.
+  porCobrar('por_cobrar', 'Por cobrar');
 
   const FormaPago(this.valor, this.etiqueta);
 
@@ -122,6 +125,11 @@ class Pedido {
     this.cierre,
     this.fechaCompletado,
     this.facturada = false,
+    this.noEntregado = false,
+    this.motivoNoEntrega = '',
+    this.fechaNoEntregado,
+    this.pagado = true,
+    this.fechaPagado,
   });
 
   final String id;
@@ -143,32 +151,69 @@ class Pedido {
   /// El administrador ya emitio la factura de esta venta.
   final bool facturada;
 
+  /// El vendedor fue y no pudo entregar; el administrador lo reprograma.
+  final bool noEntregado;
+  final String motivoNoEntrega;
+  final DateTime? fechaNoEntregado;
+
+  /// Una venta "por cobrar" queda sin pagar hasta que el admin la cobra.
+  final bool pagado;
+  final DateTime? fechaPagado;
+
   bool get completado => cierre != null;
 
+  /// Sigue en la ruta del vendedor.
+  bool get pendiente => !completado && !noEntregado;
+
+  /// Venta entregada que todavia no se cobra.
+  bool get porCobrar => completado && !pagado;
+
   Pedido copyWith({
+    String? vendedorEmail,
+    String? cliente,
+    String? direccion,
+    String? telefono,
+    String? zona,
+    int? bidonesSolicitados,
+    String? notas,
     bool? prioridad,
     int? orden,
     CierrePedido? cierre,
     DateTime? fechaCompletado,
     bool? facturada,
+    bool? noEntregado,
+    String? motivoNoEntrega,
+    DateTime? fechaNoEntregado,
+    bool? pagado,
+    DateTime? fechaPagado,
   }) {
     return Pedido(
       id: id,
-      vendedorEmail: vendedorEmail,
-      cliente: cliente,
-      direccion: direccion,
-      telefono: telefono,
-      zona: zona,
-      bidonesSolicitados: bidonesSolicitados,
+      vendedorEmail: vendedorEmail ?? this.vendedorEmail,
+      cliente: cliente ?? this.cliente,
+      direccion: direccion ?? this.direccion,
+      telefono: telefono ?? this.telefono,
+      zona: zona ?? this.zona,
+      bidonesSolicitados: bidonesSolicitados ?? this.bidonesSolicitados,
       fechaCreacion: fechaCreacion,
-      notas: notas,
+      notas: notas ?? this.notas,
       prioridad: prioridad ?? this.prioridad,
       orden: orden ?? this.orden,
       cierre: cierre ?? this.cierre,
       fechaCompletado: fechaCompletado ?? this.fechaCompletado,
       facturada: facturada ?? this.facturada,
+      noEntregado: noEntregado ?? this.noEntregado,
+      motivoNoEntrega: motivoNoEntrega ?? this.motivoNoEntrega,
+      fechaNoEntregado: noEntregado == false
+          ? null
+          : fechaNoEntregado ?? this.fechaNoEntregado,
+      pagado: pagado ?? this.pagado,
+      fechaPagado: fechaPagado ?? this.fechaPagado,
     );
   }
+
+  /// Vuelve a la ruta: deja de estar "no entregado".
+  Pedido reprogramado() => copyWith(noEntregado: false, motivoNoEntrega: '');
 
   factory Pedido.desdeFila(Map<String, dynamic> fila) {
     final documento = DocumentoVenta.desdeValor(fila['documento']);
@@ -209,6 +254,12 @@ class Pedido {
           : null,
       fechaCompletado: _fecha(fila['completado']),
       facturada: fila['facturada'] == true,
+      noEntregado: fila['estado'] == 'no_entregado',
+      motivoNoEntrega: fila['motivo_no_entrega']?.toString() ?? '',
+      fechaNoEntregado: _fecha(fila['no_entregado']),
+      // Sin la columna (base antigua) la venta se cobro al momento.
+      pagado: fila['pagado'] != false,
+      fechaPagado: _fecha(fila['pagado_en']),
     );
   }
 
@@ -244,7 +295,7 @@ class Pedido {
 
 /// Ruta pendiente en el orden que definio el vendedor.
 List<Pedido> ordenarRuta(Iterable<Pedido> pedidos) {
-  return pedidos.where((pedido) => !pedido.completado).toList()..sort((a, b) {
+  return pedidos.where((pedido) => pedido.pendiente).toList()..sort((a, b) {
     final porOrden = a.orden.compareTo(b.orden);
     return porOrden != 0
         ? porOrden

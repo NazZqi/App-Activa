@@ -20,8 +20,21 @@ abstract class PedidosRepository {
   /// Solo el administrador: marca (o desmarca) que la factura ya se emitio.
   Future<void> marcarFacturada(Pedido pedido, bool facturada);
 
-  /// Solo pedidos pendientes: una venta completada no se borra.
+  /// Solo pedidos sin vender: una venta completada no se borra.
   Future<void> eliminar(String id);
+
+  /// El vendedor fue y no pudo entregar; sale de la ruta.
+  Future<void> marcarNoEntregado(Pedido pedido, String motivo);
+
+  /// Solo el administrador: un "no entregado" vuelve a la ruta.
+  Future<void> reprogramar(Pedido pedido);
+
+  /// Solo el administrador: corrige los datos o lo reasigna a otro vendedor.
+  Future<void> actualizarPedido(Pedido pedido);
+
+  /// Solo el administrador: registra (o deshace) el cobro de una venta
+  /// por cobrar.
+  Future<void> marcarPagado(Pedido pedido, bool pagado);
 
   Future<List<Cliente>> listarClientes();
 
@@ -135,19 +148,21 @@ class SupabasePedidosRepository implements PedidosRepository {
 
   @override
   Future<void> guardarOrden(List<Pedido> ruta) async {
-    // Un pedido que ya no existe no debe dejar al resto sin reordenar.
-    Object? fallo;
-    for (final pedido in ruta) {
-      try {
-        await _actualizar(pedido.id, {
-          'orden': pedido.orden,
-          'prioridad': pedido.prioridad,
-        });
-      } catch (e) {
-        fallo ??= e;
-      }
+    if (ruta.isEmpty) return;
+    // Toda la ruta en una sola transaccion: no queda a medio ordenar.
+    final cambiados = await _rest.rpc('ruteando_guardar_orden', {
+      'p_orden': [
+        for (final pedido in ruta)
+          {
+            'id': pedido.id,
+            'orden': pedido.orden,
+            'prioridad': pedido.prioridad,
+          },
+      ],
+    });
+    if (cambiados is num && cambiados < ruta.length) {
+      throw StateError('Algunos pedidos ya no estaban en la ruta.');
     }
-    if (fallo != null) throw fallo;
   }
 
   @override
@@ -187,14 +202,52 @@ class SupabasePedidosRepository implements PedidosRepository {
   Future<void> eliminar(String id) async {
     final filas = await _rest.deleteDevolviendo(
       _tabla,
-      filters: {
-        'id': SupabaseConfig.eq(id),
-        'estado': SupabaseConfig.eq('pendiente'),
-      },
+      filters: {'id': SupabaseConfig.eq(id), 'estado': 'neq.completado'},
     );
     if (filas.isEmpty) {
       throw StateError('El pedido $id ya no estaba pendiente.');
     }
+  }
+
+  @override
+  Future<void> marcarNoEntregado(Pedido pedido, String motivo) {
+    return _actualizar(pedido.id, {
+      'estado': 'no_entregado',
+      'motivo_no_entrega': motivo.trim(),
+      'no_entregado': DateTime.now().toUtc().toIso8601String(),
+    });
+  }
+
+  @override
+  Future<void> reprogramar(Pedido pedido) {
+    return _actualizar(pedido.id, {
+      'estado': 'pendiente',
+      'motivo_no_entrega': '',
+      'no_entregado': null,
+    });
+  }
+
+  @override
+  Future<void> actualizarPedido(Pedido pedido) {
+    return _actualizar(pedido.id, {
+      'vendedor_email': pedido.vendedorEmail.toLowerCase().trim(),
+      'cliente': pedido.cliente,
+      'direccion': pedido.direccion,
+      'telefono': pedido.telefono,
+      'zona': pedido.zona,
+      'notas': pedido.notas,
+      'bidones_solicitados': pedido.bidonesSolicitados,
+      'prioridad': pedido.prioridad,
+      'orden': pedido.orden,
+    });
+  }
+
+  @override
+  Future<void> marcarPagado(Pedido pedido, bool pagado) {
+    return _actualizar(pedido.id, {
+      'pagado': pagado,
+      'pagado_en': pagado ? DateTime.now().toUtc().toIso8601String() : null,
+    });
   }
 
   @override
@@ -353,8 +406,45 @@ class MemoriaPedidosRepository implements PedidosRepository {
 
   @override
   Future<void> completar(Pedido pedido, CierrePedido cierre) async {
+    final pagado = cierre.formaPago != FormaPago.porCobrar;
     _reemplazar(
-      pedido.copyWith(cierre: cierre, fechaCompletado: DateTime.now()),
+      pedido.copyWith(
+        cierre: cierre,
+        fechaCompletado: DateTime.now(),
+        pagado: pagado,
+        fechaPagado: pagado ? DateTime.now() : null,
+      ),
+    );
+  }
+
+  @override
+  Future<void> marcarNoEntregado(Pedido pedido, String motivo) async {
+    _reemplazar(
+      pedido.copyWith(
+        noEntregado: true,
+        motivoNoEntrega: motivo.trim(),
+        fechaNoEntregado: DateTime.now(),
+      ),
+    );
+  }
+
+  @override
+  Future<void> reprogramar(Pedido pedido) async {
+    _reemplazar(pedido.reprogramado());
+  }
+
+  @override
+  Future<void> actualizarPedido(Pedido pedido) async {
+    _reemplazar(pedido);
+  }
+
+  @override
+  Future<void> marcarPagado(Pedido pedido, bool pagado) async {
+    _reemplazar(
+      pedido.copyWith(
+        pagado: pagado,
+        fechaPagado: pagado ? DateTime.now() : null,
+      ),
     );
   }
 

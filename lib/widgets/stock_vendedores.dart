@@ -6,6 +6,7 @@ import '../models/carga_vendedor.dart';
 import '../services/cargas_service.dart';
 import '../services/pedidos_service.dart';
 import 'carga_vendedor_dialog.dart';
+import '../app_visible.dart';
 
 /// Resumen del dia de cada vendedor: lo que cargo, lo que lleva entregado y
 /// lo que le queda en el camion. Tocar uno abre su carga.
@@ -57,7 +58,9 @@ class _StockVendedoresState extends State<StockVendedores> {
   void initState() {
     super.initState();
     _cargar();
-    _refresco = Timer.periodic(widget.cada, (_) => _cargar());
+    _refresco = Timer.periodic(widget.cada, (_) {
+      if (appVisible()) _cargar();
+    });
   }
 
   @override

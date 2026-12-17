@@ -101,7 +101,10 @@ Future<PerfilUsuario> cargarPerfilUsuario({SupabaseAuthUser? user}) async {
   );
 }
 
-Future<void> guardarPerfilUsuario(PerfilUsuario perfil, {SupabaseAuthUser? user}) async {
+Future<void> guardarPerfilUsuario(
+  PerfilUsuario perfil, {
+  SupabaseAuthUser? user,
+}) async {
   final usuario = user ?? supabaseAuth.currentUser;
   if (usuario == null) {
     return;

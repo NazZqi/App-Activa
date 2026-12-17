@@ -238,9 +238,34 @@ class SupabaseRestService {
     }
   }
 
+  /// Llama una funcion de Postgres. Lanza con el mensaje que da la base
+  /// (por ejemplo "El movimiento dejaria el stock en negativo.").
+  Future<Object?> rpc(String funcion, Map<String, dynamic> parametros) async {
+    if (!isConfigured) {
+      return null;
+    }
+    await SupabaseConfig.renovarSesion?.call();
+
+    final response = await _client.post(
+      _uri('rpc/$funcion'),
+      headers: _headers,
+      body: jsonEncode(parametros),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw SupabaseRestException(
+        mensajeDeError(response.body) ?? 'No se pudo ejecutar $funcion.',
+        response.statusCode,
+        '',
+      );
+    }
+    final body = response.body.trim();
+    return body.isEmpty ? null : jsonDecode(body);
+  }
+
   Future<void> delete(
     String table, {
     required Map<String, String> filters,
+    bool estricto = false,
   }) async {
     if (!isConfigured) {
       return;
@@ -253,8 +278,26 @@ class SupabaseRestService {
     );
     if (response.statusCode < 200 || response.statusCode >= 300) {
       debugPrint('Supabase delete $table fallo: ${response.body}');
+      if (estricto) {
+        throw SupabaseRestException(
+          'No se pudo borrar en $table.',
+          response.statusCode,
+          response.body,
+        );
+      }
     }
   }
+}
+
+/// El "message" de un error de Supabase, si lo trae.
+String? mensajeDeError(String body) {
+  try {
+    final decoded = jsonDecode(body);
+    if (decoded is Map && decoded['message'] is String) {
+      return decoded['message'] as String;
+    }
+  } catch (_) {}
+  return null;
 }
 
 class SupabaseRestException implements Exception {

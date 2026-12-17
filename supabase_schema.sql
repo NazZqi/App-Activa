@@ -599,3 +599,538 @@ create policy "inventario_productos_vendedor_lectura"
   on public.inventario_productos
   for select to authenticated
   using (public.ruteando_es_vendedor_activo());
+
+-- ============================================================
+-- SEGURIDAD: la clave temporal nunca se guarda
+-- ============================================================
+
+update public.roles_usuarios
+  set "contrasenaTemporalVisible" = '****'
+  where "contrasenaTemporalVisible" is distinct from '****'
+    and "contrasenaTemporalVisible" is not null;
+
+-- Las listas de conductores antiguas tambien la guardaban.
+update public.conductores_empresas
+  set lista = (
+    select coalesce(jsonb_agg(item - 'contrasenaTemporal'), '[]'::jsonb)
+    from jsonb_array_elements(lista) as item
+  )
+  where jsonb_typeof(lista) = 'array'
+    and lista::text like '%contrasenaTemporal%';
+
+alter table public.roles_usuarios
+  drop constraint if exists roles_sin_clave_visible;
+alter table public.roles_usuarios
+  add constraint roles_sin_clave_visible check (
+    "contrasenaTemporalVisible" is null or "contrasenaTemporalVisible" = '****'
+  );
+
+-- Id de una cuenta por correo, para las funciones de Vercel (service role).
+create or replace function public.ruteando_auth_user_id(correo text)
+returns text
+language sql
+stable
+security definer
+set search_path = public, auth
+as $$
+  select id::text from auth.users where lower(email) = lower(correo) limit 1;
+$$;
+
+revoke all on function public.ruteando_auth_user_id(text)
+  from public, anon, authenticated;
+grant execute on function public.ruteando_auth_user_id(text) to service_role;
+
+-- Intentos de registro por IP (solo los lee y escribe el service role).
+create table if not exists public.registro_intentos (
+  id bigserial primary key,
+  ip text not null,
+  creado timestamptz not null default now()
+);
+
+create index if not exists registro_intentos_ip_idx
+  on public.registro_intentos (ip, creado);
+
+alter table public.registro_intentos enable row level security;
+revoke all on public.registro_intentos from anon, authenticated;
+
+-- ============================================================
+-- STOCK: movimientos en una sola transaccion
+-- ============================================================
+
+create or replace function public.ruteando_estado_stock(stock integer)
+returns text
+language sql
+immutable
+as $$
+  select case
+    when stock = 0 then 'No disponible'
+    when stock <= 10 then 'Stock bajo'
+    else 'Disponible'
+  end;
+$$;
+
+-- Stock que queda tras aplicar (o deshacer, con revertir) un movimiento.
+create or replace function public.ruteando_stock_tras_movimiento(
+  actual integer,
+  tipo text,
+  cantidad integer,
+  revertir boolean default false
+)
+returns integer
+language sql
+immutable
+as $$
+  select case
+    when tipo in ('Entrada', 'Devolucion') then
+      actual + case when revertir then -cantidad else cantidad end
+    when tipo in ('Salida', 'Dano', 'Perdida') then
+      actual + case when revertir then cantidad else -cantidad end
+    -- Ajuste: fija el stock; deshacerlo no cambia nada.
+    else case when revertir then actual else cantidad end
+  end;
+$$;
+
+-- Corre con los permisos de quien llama: las policies siguen mandando.
+create or replace function public.ruteando_registrar_movimiento(
+  p_empresa_key text,
+  p_movimiento jsonb
+)
+returns integer
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  v_cantidad integer := (p_movimiento ->> 'cantidad')::integer;
+  v_producto text := p_movimiento ->> 'productoId';
+  v_actual integer;
+  v_nuevo integer;
+begin
+  if v_cantidad is null or v_cantidad < 0 then
+    raise exception 'La cantidad no es valida.';
+  end if;
+
+  select "stockActual" into v_actual
+  from inventario_productos
+  where empresa_key = p_empresa_key and id = v_producto
+  for update;
+  if not found then
+    raise exception 'El producto seleccionado no existe.';
+  end if;
+
+  v_nuevo := ruteando_stock_tras_movimiento(
+    v_actual, p_movimiento ->> 'tipo', v_cantidad
+  );
+  if v_nuevo < 0 then
+    raise exception 'El movimiento dejaria el stock en negativo.';
+  end if;
+
+  update inventario_productos
+  set "stockActual" = v_nuevo,
+      estado = ruteando_estado_stock(v_nuevo),
+      actualizado = now()
+  where empresa_key = p_empresa_key and id = v_producto;
+
+  insert into inventario_movimientos (
+    empresa_key, id, "productoId", "productoNombre", tipo, cantidad,
+    responsable, email, observacion, fecha
+  ) values (
+    p_empresa_key,
+    coalesce(
+      nullif(p_movimiento ->> 'id', ''),
+      'movimiento_' || (extract(epoch from clock_timestamp()) * 1000000)::bigint || '_' || substr(md5(random()::text), 1, 6)
+    ),
+    v_producto,
+    p_movimiento ->> 'productoNombre',
+    p_movimiento ->> 'tipo',
+    v_cantidad,
+    p_movimiento ->> 'responsable',
+    p_movimiento ->> 'email',
+    p_movimiento ->> 'observacion',
+    now()
+  );
+
+  return v_nuevo;
+end;
+$$;
+
+create or replace function public.ruteando_eliminar_movimiento(
+  p_empresa_key text,
+  p_id text
+)
+returns integer
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  v_mov inventario_movimientos%rowtype;
+  v_actual integer;
+  v_nuevo integer;
+begin
+  select * into v_mov
+  from inventario_movimientos
+  where empresa_key = p_empresa_key and id = p_id
+  for update;
+  if not found then
+    raise exception 'El movimiento ya no existe.';
+  end if;
+
+  select "stockActual" into v_actual
+  from inventario_productos
+  where empresa_key = p_empresa_key and id = v_mov."productoId"
+  for update;
+
+  if found then
+    v_nuevo := ruteando_stock_tras_movimiento(
+      v_actual, v_mov.tipo, v_mov.cantidad, true
+    );
+    if v_nuevo < 0 then
+      raise exception 'Eliminar el movimiento dejaria el stock en negativo.';
+    end if;
+    update inventario_productos
+    set "stockActual" = v_nuevo,
+        estado = ruteando_estado_stock(v_nuevo),
+        actualizado = now()
+    where empresa_key = p_empresa_key and id = v_mov."productoId";
+  end if;
+
+  delete from inventario_movimientos
+  where empresa_key = p_empresa_key and id = p_id;
+
+  return v_nuevo;
+end;
+$$;
+
+-- Edita un producto; si cambia el stock deja un "Ajuste" en el historial.
+create or replace function public.ruteando_actualizar_producto(
+  p_empresa_key text,
+  p_producto jsonb,
+  p_responsable text default '',
+  p_email text default ''
+)
+returns void
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  v_id text := p_producto ->> 'id';
+  v_actual integer;
+  v_nuevo integer := (p_producto ->> 'stockActual')::integer;
+begin
+  select "stockActual" into v_actual
+  from inventario_productos
+  where empresa_key = p_empresa_key and id = v_id
+  for update;
+  if not found then
+    raise exception 'No se encontro el producto para actualizar.';
+  end if;
+  if v_nuevo is null or v_nuevo < 0 then
+    raise exception 'El stock no es valido.';
+  end if;
+
+  update inventario_productos
+  set nombre = p_producto ->> 'nombre',
+      categoria = p_producto ->> 'categoria',
+      descripcion = p_producto ->> 'descripcion',
+      "stockActual" = v_nuevo,
+      "stockMinimo" = coalesce((p_producto ->> 'stockMinimo')::integer, 0),
+      unidad = p_producto ->> 'unidad',
+      "precioUnidad" = coalesce((p_producto ->> 'precioUnidad')::integer, 0),
+      estado = ruteando_estado_stock(v_nuevo),
+      actualizado = now()
+  where empresa_key = p_empresa_key and id = v_id;
+
+  if v_nuevo <> v_actual then
+    insert into inventario_movimientos (
+      empresa_key, id, "productoId", "productoNombre", tipo, cantidad,
+      responsable, email, observacion, fecha
+    ) values (
+      p_empresa_key,
+      'movimiento_' || (extract(epoch from clock_timestamp()) * 1000000)::bigint || '_' || substr(md5(random()::text), 1, 6),
+      v_id,
+      p_producto ->> 'nombre',
+      'Ajuste',
+      v_nuevo,
+      p_responsable,
+      p_email,
+      'Edicion del producto (antes ' || v_actual || ')',
+      now()
+    );
+  end if;
+end;
+$$;
+
+grant execute on function public.ruteando_registrar_movimiento(text, jsonb)
+  to authenticated;
+grant execute on function public.ruteando_eliminar_movimiento(text, text)
+  to authenticated;
+grant execute on function
+  public.ruteando_actualizar_producto(text, jsonb, text, text)
+  to authenticated;
+
+-- La carga del camion sale de bodega y lo retornado vuelve. Lo danado ya
+-- salio con la carga: no vuelve.
+create or replace function public.ruteando_carga_a_bodega()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_antes integer := 0;
+  v_despues integer := 0;
+  v_sale integer;
+  v_producto text;
+  v_key text;
+  v_nombre text;
+  v_actual integer;
+  v_nuevo integer;
+  v_fila cargas_vendedor%rowtype;
+begin
+  if tg_op in ('UPDATE', 'DELETE') then
+    v_antes := old.cargados - old.retornados;
+  end if;
+  if tg_op in ('INSERT', 'UPDATE') then
+    v_despues := new.cargados - new.retornados;
+    v_fila := new;
+  else
+    v_fila := old;
+  end if;
+
+  v_sale := v_despues - v_antes;
+  if v_sale = 0 then
+    return coalesce(new, old);
+  end if;
+
+  select empresa_key, "stockActual", nombre
+    into v_key, v_actual, v_nombre
+  from inventario_productos
+  where id = v_fila.producto_id
+  order by actualizado desc nulls last
+  limit 1
+  for update;
+  -- Un producto que el admin ya borro no bloquea la carga.
+  if not found then
+    return coalesce(new, old);
+  end if;
+
+  v_nuevo := v_actual - v_sale;
+  if v_nuevo < 0 then
+    raise exception 'En bodega quedan % de %: no alcanza para cargar %.',
+      v_actual, v_nombre, v_sale;
+  end if;
+
+  update inventario_productos
+  set "stockActual" = v_nuevo,
+      estado = ruteando_estado_stock(v_nuevo),
+      actualizado = now()
+  where empresa_key = v_key and id = v_fila.producto_id;
+
+  insert into inventario_movimientos (
+    empresa_key, id, "productoId", "productoNombre", tipo, cantidad,
+    responsable, email, observacion, fecha
+  ) values (
+    v_key,
+    'movimiento_' || (extract(epoch from clock_timestamp()) * 1000000)::bigint || '_' || substr(md5(random()::text), 1, 6),
+    v_fila.producto_id,
+    v_nombre,
+    case when v_sale > 0 then 'Salida' else 'Devolucion' end,
+    abs(v_sale),
+    v_fila.vendedor_email,
+    v_fila.vendedor_email,
+    'Carga del camion del ' || v_fila.fecha,
+    now()
+  );
+
+  return coalesce(new, old);
+end;
+$$;
+
+drop trigger if exists cargas_vendedor_bodega on public.cargas_vendedor;
+create trigger cargas_vendedor_bodega
+  after insert or update of cargados, retornados or delete
+  on public.cargas_vendedor
+  for each row execute function public.ruteando_carga_a_bodega();
+
+-- Tabla sin uso: el stock del camion sale de cargas_vendedor y pedidos.
+comment on table public.inventario_stock_repartidores is
+  'Obsoleta: no la usa la app. Se puede borrar.';
+
+-- ============================================================
+-- PEDIDOS: no entregado, por cobrar (fiado) y datos protegidos
+-- ============================================================
+
+alter table public.pedidos add column if not exists motivo_no_entrega text
+  not null default '';
+alter table public.pedidos add column if not exists no_entregado timestamptz;
+-- Las ventas anteriores se cobraron al momento.
+alter table public.pedidos add column if not exists pagado boolean
+  not null default true;
+alter table public.pedidos add column if not exists pagado_en timestamptz;
+
+alter table public.pedidos drop constraint if exists pedidos_estado_check;
+alter table public.pedidos add constraint pedidos_estado_check
+  check (estado in ('pendiente', 'completado', 'no_entregado'));
+
+alter table public.pedidos drop constraint if exists pedidos_forma_pago_check;
+alter table public.pedidos add constraint pedidos_forma_pago_check check (
+  forma_pago in (
+    'efectivo', 'tarjeta', 'transferencia', 'link_pago', 'por_cobrar'
+  )
+);
+
+-- Un pedido completado siempre lleva los datos de la venta.
+alter table public.pedidos drop constraint if exists pedidos_check;
+alter table public.pedidos drop constraint if exists pedidos_completado_con_venta;
+alter table public.pedidos add constraint pedidos_completado_con_venta check (
+  estado <> 'completado'
+  or (
+    bidones is not null and precio is not null and documento is not null
+    and forma_pago is not null and completado is not null
+  )
+);
+
+-- El vendedor solo ordena, cierra o marca "no entregado": los datos del
+-- pedido, la factura y el cobro los maneja el administrador.
+create or replace function public.ruteando_pedidos_proteger()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.estado = 'completado' and old.estado is distinct from 'completado' then
+    new.pagado := new.forma_pago is distinct from 'por_cobrar';
+    new.pagado_en := case when new.pagado then now() end;
+  end if;
+
+  if ruteando_es_admin() then
+    return new;
+  end if;
+
+  if new.id is distinct from old.id
+    or new.vendedor_email is distinct from old.vendedor_email
+    or new.cliente is distinct from old.cliente
+    or new.direccion is distinct from old.direccion
+    or new.telefono is distinct from old.telefono
+    or new.zona is distinct from old.zona
+    or new.notas is distinct from old.notas
+    or new.bidones_solicitados is distinct from old.bidones_solicitados
+    or new.creado is distinct from old.creado
+  then
+    raise exception 'Solo el administrador puede cambiar los datos del pedido.';
+  end if;
+
+  new.facturada := old.facturada;
+  if not (new.estado = 'completado' and old.estado is distinct from 'completado')
+  then
+    new.pagado := old.pagado;
+    new.pagado_en := old.pagado_en;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists pedidos_proteger on public.pedidos;
+create trigger pedidos_proteger
+  before update on public.pedidos
+  for each row execute function public.ruteando_pedidos_proteger();
+
+-- Guarda el orden de toda la ruta en una sola transaccion. Devuelve cuantos
+-- pedidos cambio (los que ya no estan pendientes no cuentan).
+create or replace function public.ruteando_guardar_orden(p_orden jsonb)
+returns integer
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  v_cambiados integer;
+begin
+  update pedidos p
+  set orden = (x ->> 'orden')::integer,
+      prioridad = (x ->> 'prioridad')::boolean
+  from jsonb_array_elements(p_orden) as x
+  where p.id = x ->> 'id';
+  get diagnostics v_cambiados = row_count;
+  return v_cambiados;
+end;
+$$;
+
+grant execute on function public.ruteando_guardar_orden(jsonb) to authenticated;
+
+-- ============================================================
+-- AUDITORIA: quien cambio que y cuando
+-- ============================================================
+
+create table if not exists public.auditoria (
+  id bigserial primary key,
+  tabla text not null,
+  registro_id text,
+  accion text not null,
+  usuario text,
+  antes jsonb,
+  despues jsonb,
+  fecha timestamptz not null default now()
+);
+
+create index if not exists auditoria_fecha_idx on public.auditoria (fecha desc);
+
+grant select on public.auditoria to authenticated;
+alter table public.auditoria enable row level security;
+
+drop policy if exists "auditoria_admin_lectura" on public.auditoria;
+create policy "auditoria_admin_lectura" on public.auditoria
+  for select to authenticated
+  using (public.ruteando_es_admin());
+
+create or replace function public.ruteando_auditar()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_antes jsonb := case when tg_op <> 'INSERT' then to_jsonb(old) end;
+  v_despues jsonb := case when tg_op <> 'DELETE' then to_jsonb(new) end;
+begin
+  -- Reordenar la ruta no es un cambio que valga la pena registrar.
+  if tg_op = 'UPDATE'
+    and (v_antes - 'actualizado' - 'orden' - 'prioridad')
+      = (v_despues - 'actualizado' - 'orden' - 'prioridad')
+  then
+    return coalesce(new, old);
+  end if;
+
+  insert into auditoria (tabla, registro_id, accion, usuario, antes, despues)
+  values (
+    tg_table_name,
+    coalesce(v_despues, v_antes) ->> 'id',
+    lower(tg_op),
+    ruteando_usuario_email(),
+    v_antes,
+    v_despues
+  );
+  return coalesce(new, old);
+end;
+$$;
+
+do $$
+declare
+  t text;
+begin
+  foreach t in array array[
+    'pedidos', 'clientes', 'roles_usuarios', 'inventario_productos',
+    'cargas_vendedor'
+  ] loop
+    execute format('drop trigger if exists %I on public.%I', t || '_auditoria', t);
+    execute format(
+      'create trigger %I after insert or update or delete on public.%I '
+      'for each row execute function public.ruteando_auditar()',
+      t || '_auditoria', t
+    );
+  end loop;
+end;
+$$;

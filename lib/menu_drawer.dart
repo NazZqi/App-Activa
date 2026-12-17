@@ -19,7 +19,7 @@ class AppMenuDrawer extends StatelessWidget {
       return;
     }
 
-    final rol = await cargarRolUsuario();
+    final rol = await cargarRolUsuarioSinPermisosSiFalla();
     final esRutaAdmin = routeName != '/mis-pedidos';
     if (esRutaAdmin && !puedeAdministrar(rol)) {
       navigator.pushReplacementNamed('/mis-pedidos');
@@ -34,13 +34,13 @@ class AppMenuDrawer extends StatelessWidget {
     return Drawer(
       child: SafeArea(
         child: FutureBuilder<RolUsuario>(
-          future: cargarRolUsuario(),
+          future: cargarRolUsuarioSinPermisosSiFalla(),
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
               return const Center(child: CircularProgressIndicator());
             }
 
-            final rol = snapshot.data ?? RolUsuario.admin;
+            final rol = snapshot.data ?? RolUsuario.repartidor;
             final esAdmin = puedeAdministrar(rol);
 
             return ListView(

@@ -1,45 +1,26 @@
-const SUPABASE_URL = 'https://zexfyjefmomuaoamwycw.supabase.co';
+const { json, leerBody, ipDe, supabaseFetch, yaRegistrado } = require('./_supabase');
 
-function json(res, status, body) {
-  res.statusCode = status;
-  res.setHeader('Content-Type', 'application/json');
-  res.end(JSON.stringify(body));
+// Registros permitidos por IP en la ventana.
+const MAX_INTENTOS = 5;
+const VENTANA_MINUTOS = 60;
+
+async function demasiadosIntentos(ip) {
+  const desde = new Date(Date.now() - VENTANA_MINUTOS * 60 * 1000).toISOString();
+  const filas = await supabaseFetch(
+    `/rest/v1/registro_intentos?ip=eq.${encodeURIComponent(ip)}` +
+      `&creado=gte.${encodeURIComponent(desde)}&select=id`,
+    { serviceRole: true },
+  );
+  return Array.isArray(filas) && filas.length >= MAX_INTENTOS;
 }
 
-async function supabaseFetch(path, { method = 'GET', body } = {}) {
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!key) {
-    throw new Error('SUPABASE_SERVICE_ROLE_KEY no configurada en Vercel.');
-  }
-
-  const response = await fetch(`${SUPABASE_URL}${path}`, {
-    method,
-    headers: {
-      apikey: key,
-      Authorization: `Bearer ${key}`,
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-      Prefer: 'resolution=merge-duplicates,return=minimal',
-    },
-    body: body ? JSON.stringify(body) : undefined,
+async function anotarIntento(ip) {
+  await supabaseFetch('/rest/v1/registro_intentos', {
+    method: 'POST',
+    serviceRole: true,
+    prefer: 'return=minimal',
+    body: { ip },
   });
-
-  const text = await response.text();
-  const data = text ? JSON.parse(text) : {};
-  if (!response.ok) {
-    const message = data.msg || data.message || data.error_description || text;
-    const error = new Error(message || `Supabase error ${response.status}`);
-    error.status = response.status;
-    throw error;
-  }
-
-  return data;
-}
-
-async function findUserByEmail(email) {
-  const data = await supabaseFetch('/auth/v1/admin/users?per_page=1000');
-  const users = Array.isArray(data.users) ? data.users : [];
-  return users.find((user) => user.email?.toLowerCase() === email) || null;
 }
 
 module.exports = async function handler(req, res) {
@@ -48,7 +29,15 @@ module.exports = async function handler(req, res) {
   }
 
   try {
-    const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
+    const ip = ipDe(req);
+    if (await demasiadosIntentos(ip)) {
+      return json(res, 429, {
+        error: 'Demasiados registros desde esta conexion. Intenta en una hora.',
+      });
+    }
+    await anotarIntento(ip);
+
+    const body = leerBody(req);
     const email = body.email?.toString().toLowerCase().trim();
     const password = body.password?.toString() || '';
     const name = body.name?.toString().trim() || email;
@@ -57,28 +46,35 @@ module.exports = async function handler(req, res) {
     const comuna = body.comuna?.toString().trim() || '';
     const direccion = body.direccion?.toString().trim() || '';
 
-    if (!email || !password || password.length < 8) {
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 8) {
       return json(res, 400, { error: 'Email y contrasena valida son requeridos.' });
     }
 
-    const existing = await findUserByEmail(email);
-    if (existing) {
-      return json(res, 409, { error: 'Ya existe una cuenta con ese correo.' });
+    let user;
+    try {
+      user = await supabaseFetch('/auth/v1/admin/users', {
+        method: 'POST',
+        serviceRole: true,
+        body: {
+          email,
+          password,
+          email_confirm: true,
+          user_metadata: { name },
+        },
+      });
+    } catch (error) {
+      if (yaRegistrado(error)) {
+        return json(res, 409, { error: 'Ya existe una cuenta con ese correo.' });
+      }
+      throw error;
     }
 
-    const user = await supabaseFetch('/auth/v1/admin/users', {
-      method: 'POST',
-      body: {
-        email,
-        password,
-        email_confirm: true,
-        user_metadata: { name },
-      },
-    });
-
     const now = new Date().toISOString();
+    const merge = 'resolution=merge-duplicates,return=minimal';
     await supabaseFetch('/rest/v1/roles_usuarios?on_conflict=id', {
       method: 'POST',
+      serviceRole: true,
+      prefer: merge,
       body: {
         id: email,
         rol: 'repartidor',
@@ -91,6 +87,8 @@ module.exports = async function handler(req, res) {
 
     await supabaseFetch('/rest/v1/perfiles_usuarios?on_conflict=id', {
       method: 'POST',
+      serviceRole: true,
+      prefer: merge,
       body: {
         id: email,
         nombre: name,

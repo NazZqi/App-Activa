@@ -25,10 +25,7 @@ class User extends SupabaseAuthUser {
   Future<void> updatePassword(String password) {
     return supabaseAuth.updatePassword(password).catchError((error) {
       if (error is SupabaseAuthException) {
-        throw AppAuthException(
-          code: 'supabase-auth',
-          message: error.message,
-        );
+        throw AppAuthException(code: 'supabase-auth', message: error.message);
       }
 
       throw error;
@@ -77,10 +74,7 @@ class AppAuth {
       );
       return UserCredential(User(session.user));
     } on SupabaseAuthException catch (error) {
-      throw AppAuthException(
-        code: 'supabase-auth',
-        message: error.message,
-      );
+      throw AppAuthException(code: 'supabase-auth', message: error.message);
     }
   }
 
@@ -96,10 +90,7 @@ class AppAuth {
       );
       return UserCredential(User(user));
     } on SupabaseAuthException catch (error) {
-      throw AppAuthException(
-        code: 'supabase-auth',
-        message: error.message,
-      );
+      throw AppAuthException(code: 'supabase-auth', message: error.message);
     }
   }
 

@@ -15,6 +15,7 @@ import 'widgets/formulario_pedido.dart';
 import 'widgets/importar_clientes.dart';
 import 'widgets/repartidores_en_ruta.dart';
 import 'colores.dart';
+import 'app_visible.dart';
 
 /// El administrador registra pedidos, los envia a un vendedor y sigue a cada
 /// repartidor: donde va, que entrego y que le falta.
@@ -70,7 +71,9 @@ class _PantallaPedidosAdminState extends State<PantallaPedidosAdmin> {
     super.initState();
     _cargar(releerVendedores: true);
     // Seguimiento casi en vivo; la lista de vendedores casi no cambia.
-    _refresco = Timer.periodic(const Duration(seconds: 10), (_) => _cargar());
+    _refresco = Timer.periodic(const Duration(seconds: 10), (_) {
+      if (appVisible()) _cargar();
+    });
   }
 
   @override

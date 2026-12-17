@@ -83,7 +83,7 @@ void main() {
     final authAnterior = supabaseAuth;
     supabaseAuth = auth;
     addTearDown(() => supabaseAuth = authAnterior);
-    _supabase({
+    final falso = _supabase({
       'empresas': [
         {
           'id': '76.111.222-3',
@@ -140,6 +140,15 @@ void main() {
     expect(
       find.text('Persona asociada correctamente a la empresa'),
       findsOneWidget,
+    );
+    // La clave temporal se muestra una sola vez y no queda guardada.
+    expect(find.text('Clave temporal'), findsOneWidget);
+    await tester.tap(find.text('Listo'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Contrasena:'), findsNothing);
+    expect(
+      falso.filas('roles_usuarios').map((f) => f['contrasenaTemporalVisible']),
+      everyElement(anyOf(isNull, '****')),
     );
     await tester.pump(const Duration(seconds: 4));
     expect(
