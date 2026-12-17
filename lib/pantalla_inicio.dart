@@ -234,7 +234,7 @@ class _DashboardResumen {
 
     try {
       final pendientes = (await SupabasePedidosRepository().listar())
-          .where((pedido) => !pedido.completado)
+          .where((pedido) => pedido.pendiente)
           .toList();
       // Repartidores con algo por entregar y pedidos sin cerrar.
       rutasActivas = {

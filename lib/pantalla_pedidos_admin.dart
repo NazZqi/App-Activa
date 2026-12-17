@@ -197,6 +197,57 @@ class _PantallaPedidosAdminState extends State<PantallaPedidosAdmin> {
     await _cargar();
   }
 
+  Future<void> _editar(Pedido pedido) async {
+    final editado = await pedirPedidoNuevo(
+      context,
+      vendedores: _vendedores,
+      inicial: pedido,
+    );
+    if (editado == null || !mounted) return;
+    var cambio = editado;
+    // Reasignado: va al final de la ruta del nuevo vendedor.
+    if (editado.vendedorEmail.toLowerCase().trim() !=
+        pedido.vendedorEmail.toLowerCase().trim()) {
+      final ruta = ordenarRuta(
+        _pedidos.where(
+          (p) =>
+              p.vendedorEmail.toLowerCase().trim() ==
+              editado.vendedorEmail.toLowerCase().trim(),
+        ),
+      );
+      cambio = editado.copyWith(orden: ruta.isEmpty ? 0 : ruta.last.orden + 1);
+    }
+    try {
+      await widget.repositorio.actualizarPedido(cambio);
+      if (mounted) _avisar('Pedido actualizado.');
+    } catch (e) {
+      debugPrint('No se pudo actualizar el pedido: $e');
+      if (mounted) _avisar('No se pudo actualizar el pedido.');
+    }
+    await _cargar();
+  }
+
+  Future<void> _reprogramar(Pedido pedido) async {
+    try {
+      await widget.repositorio.reprogramar(pedido);
+      if (mounted) _avisar('${pedido.cliente} volvio a la ruta.');
+    } catch (e) {
+      debugPrint('No se pudo reprogramar: $e');
+      if (mounted) _avisar('No se pudo reprogramar el pedido.');
+    }
+    await _cargar();
+  }
+
+  Future<void> _marcarPagado(Pedido pedido, bool pagado) async {
+    try {
+      await widget.repositorio.marcarPagado(pedido, pagado);
+    } catch (e) {
+      debugPrint('No se pudo registrar el cobro: $e');
+      if (mounted) _avisar('No se pudo registrar el cobro.');
+    }
+    await _cargar();
+  }
+
   Future<void> _importarClientes() async {
     final clientes = await pedirClientesAImportar(context);
     if (clientes == null || !mounted) return;
@@ -304,6 +355,9 @@ class _PantallaPedidosAdminState extends State<PantallaPedidosAdmin> {
   @override
   Widget build(BuildContext context) {
     final completados = _pedidos.where((p) => p.completado).toList();
+    final noEntregados = _pedidos.where((p) => p.noEntregado).toList();
+    final porCobrar = _pedidos.where((p) => p.porCobrar).toList()
+      ..sort((a, b) => a.fechaCompletado!.compareTo(b.fechaCompletado!));
     final boletas = boletasDe(completados);
     final facturas = facturasDe(completados);
     final avances = avancePorRepartidor(
@@ -314,7 +368,7 @@ class _PantallaPedidosAdminState extends State<PantallaPedidosAdmin> {
     );
 
     return DefaultTabController(
-      length: 3,
+      length: 5,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Pedidos y repartidores'),
@@ -337,8 +391,12 @@ class _PantallaPedidosAdminState extends State<PantallaPedidosAdmin> {
             labelColor: Colors.white,
             unselectedLabelColor: Colors.white70,
             indicatorColor: Colors.white,
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
             tabs: [
               const Tab(text: 'En ruta'),
+              Tab(text: 'No entregados (${noEntregados.length})'),
+              Tab(text: 'Por cobrar (${porCobrar.length})'),
               Tab(text: 'Boletas (${boletas.length})'),
               Tab(text: 'Facturas (${facturas.length})'),
             ],
@@ -364,8 +422,11 @@ class _PantallaPedidosAdminState extends State<PantallaPedidosAdmin> {
                       avances: avances,
                       ubicar: _ubicar,
                       onEliminar: _eliminar,
+                      onEditar: _editar,
                       ahora: widget.ahora,
                     ),
+                    _ancho(_listaNoEntregados(noEntregados)),
+                    _ancho(_listaPorCobrar(porCobrar)),
                     Center(
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 760),
@@ -383,6 +444,98 @@ class _PantallaPedidosAdminState extends State<PantallaPedidosAdmin> {
         ),
       ),
     );
+  }
+
+  Widget _ancho(Widget hijo) => Center(
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 760),
+      child: hijo,
+    ),
+  );
+
+  Widget _listaNoEntregados(List<Pedido> pedidos) {
+    if (pedidos.isEmpty) {
+      return const Center(child: Text('No hay pedidos sin entregar.'));
+    }
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
+      children: [
+        for (final pedido in pedidos)
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.cancel, color: Colors.orange),
+              title: Text('${pedido.cliente} · ${pedido.zona}'),
+              subtitle: Text(
+                '${pedido.direccion} · ${pedido.telefono}\n'
+                '${_nombreVendedor(pedido.vendedorEmail)} · '
+                '${pedido.motivoNoEntrega.isEmpty ? 'Sin motivo' : pedido.motivoNoEntrega}',
+              ),
+              isThreeLine: true,
+              trailing: Wrap(
+                children: [
+                  IconButton(
+                    tooltip: 'Volver a la ruta',
+                    onPressed: () => _reprogramar(pedido),
+                    icon: const Icon(Icons.replay),
+                  ),
+                  IconButton(
+                    tooltip: 'Editar',
+                    onPressed: () => _editar(pedido),
+                    icon: const Icon(Icons.edit_outlined),
+                  ),
+                  IconButton(
+                    tooltip: 'Eliminar',
+                    onPressed: () => _eliminar(pedido),
+                    icon: const Icon(Icons.delete_outline),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _listaPorCobrar(List<Pedido> pedidos) {
+    if (pedidos.isEmpty) {
+      return const Center(child: Text('No hay ventas por cobrar.'));
+    }
+    final total = pedidos.fold(0, (suma, p) => suma + p.cierre!.precio);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(8),
+          child: Text(
+            'Total por cobrar: ${formatearPesos(total)}',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+        ),
+        for (final pedido in pedidos)
+          Card(
+            child: ListTile(
+              title: Text(
+                '${pedido.cliente} · ${formatearPesos(pedido.cierre!.precio)}',
+              ),
+              subtitle: Text(
+                '${pedido.direccion} · ${pedido.telefono}\n'
+                'Entregado ${_fechaCorta(pedido.fechaCompletado!)} por '
+                '${_nombreVendedor(pedido.vendedorEmail)}',
+              ),
+              isThreeLine: true,
+              trailing: FilledButton.tonal(
+                onPressed: () => _marcarPagado(pedido, true),
+                child: const Text('Cobrado'),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  static String _fechaCorta(DateTime fecha) {
+    String dos(int n) => n.toString().padLeft(2, '0');
+    return '${dos(fecha.day)}/${dos(fecha.month)}';
   }
 
   Widget _lista(List<Pedido> pedidos) {

@@ -123,6 +123,7 @@ class RepartidoresEnRuta extends StatefulWidget {
     required this.avances,
     required this.ubicar,
     required this.onEliminar,
+    this.onEditar,
     this.ahora,
   });
 
@@ -131,6 +132,7 @@ class RepartidoresEnRuta extends StatefulWidget {
   /// Coordenadas de una direccion; null si no se encuentra.
   final Future<LatLng?> Function(String direccion) ubicar;
   final void Function(Pedido pedido) onEliminar;
+  final void Function(Pedido pedido)? onEditar;
 
   /// Se fija en las pruebas.
   final DateTime Function()? ahora;
@@ -265,6 +267,7 @@ class _RepartidoresEnRutaState extends State<RepartidoresEnRuta> {
                   ahora: ahora,
                   onTap: () => _centrar(avance),
                   onEliminar: widget.onEliminar,
+                  onEditar: widget.onEditar,
                 ),
             ],
           );
@@ -298,12 +301,14 @@ class _TarjetaRepartidor extends StatelessWidget {
     required this.ahora,
     required this.onTap,
     required this.onEliminar,
+    this.onEditar,
   });
 
   final AvanceRepartidor avance;
   final DateTime ahora;
   final VoidCallback onTap;
   final void Function(Pedido pedido) onEliminar;
+  final void Function(Pedido pedido)? onEditar;
 
   @override
   Widget build(BuildContext context) {
@@ -386,6 +391,7 @@ class _TarjetaRepartidor extends StatelessWidget {
                     pedido: pedido,
                     siguiente: i == 0,
                     onEliminar: () => onEliminar(pedido),
+                    onEditar: onEditar == null ? null : () => onEditar!(pedido),
                   ),
               ],
             ),
@@ -424,12 +430,14 @@ class _FilaPedido extends StatelessWidget {
     required this.pedido,
     this.siguiente = false,
     this.onEliminar,
+    this.onEditar,
   });
 
   final int numero;
   final Pedido pedido;
   final bool siguiente;
   final VoidCallback? onEliminar;
+  final VoidCallback? onEditar;
 
   @override
   Widget build(BuildContext context) {
@@ -460,12 +468,24 @@ class _FilaPedido extends StatelessWidget {
         '${pedido.prioridad ? ' · Prioridad' : ''}',
       ),
       subtitle: Text(estado),
-      trailing: onEliminar == null
+      trailing: onEliminar == null && onEditar == null
           ? null
-          : IconButton(
-              tooltip: 'Eliminar',
-              onPressed: onEliminar,
-              icon: const Icon(Icons.delete_outline),
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (onEditar != null)
+                  IconButton(
+                    tooltip: 'Editar',
+                    onPressed: onEditar,
+                    icon: const Icon(Icons.edit_outlined),
+                  ),
+                if (onEliminar != null)
+                  IconButton(
+                    tooltip: 'Eliminar',
+                    onPressed: onEliminar,
+                    icon: const Icon(Icons.delete_outline),
+                  ),
+              ],
             ),
     );
   }

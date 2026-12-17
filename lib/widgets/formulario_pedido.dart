@@ -5,21 +5,24 @@ import '../models/cliente.dart';
 import '../models/pedido.dart';
 
 /// Abre el formulario de pedido nuevo. Sin [vendedores] el pedido queda para
-/// [vendedorEmail]; con ellos (admin) se elige a quien enviarlo.
+/// [vendedorEmail]; con ellos (admin) se elige a quien enviarlo. Con
+/// [inicial] edita ese pedido (y permite reasignarlo).
 Future<Pedido?> pedirPedidoNuevo(
   BuildContext context, {
   String? vendedorEmail,
   List<Map<String, String>> vendedores = const [],
   List<Cliente> clientes = const [],
+  Pedido? inicial,
 }) {
   return showModalBottomSheet<Pedido>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     builder: (_) => _FormularioPedido(
-      vendedorEmail: vendedorEmail,
+      vendedorEmail: inicial?.vendedorEmail ?? vendedorEmail,
       vendedores: vendedores,
       clientes: clientes,
+      inicial: inicial,
     ),
   );
 }
@@ -29,8 +32,10 @@ class _FormularioPedido extends StatefulWidget {
     this.vendedorEmail,
     required this.vendedores,
     required this.clientes,
+    this.inicial,
   });
 
+  final Pedido? inicial;
   final String? vendedorEmail;
   final List<Map<String, String>> vendedores;
   final List<Cliente> clientes;
@@ -48,8 +53,34 @@ class _FormularioPedidoState extends State<_FormularioPedido> {
   final _telefono = TextEditingController();
   final _bidones = TextEditingController(text: '1');
   final _notas = TextEditingController();
-  late String? _vendedor = widget.vendedorEmail;
-  bool _prioridad = false;
+  late String? _vendedor = _vendedorValido(widget.vendedorEmail);
+  late bool _prioridad = widget.inicial?.prioridad ?? false;
+
+  /// El desplegable falla con un valor que no esta en la lista.
+  String? _vendedorValido(String? correo) {
+    if (widget.vendedores.isEmpty) return correo;
+    final buscado = correo?.toLowerCase().trim();
+    for (final vendedor in widget.vendedores) {
+      if (vendedor['correo']?.toLowerCase().trim() == buscado) {
+        return vendedor['correo'];
+      }
+    }
+    return null;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final inicial = widget.inicial;
+    if (inicial != null) {
+      _cliente.text = inicial.cliente;
+      _direccion.text = inicial.direccion;
+      _zona.text = inicial.zona;
+      _telefono.text = inicial.telefono;
+      _bidones.text = '${inicial.bidonesSolicitados}';
+      _notas.text = inicial.notas;
+    }
+  }
 
   @override
   void dispose() {
@@ -69,6 +100,23 @@ class _FormularioPedidoState extends State<_FormularioPedido> {
 
   void _guardar() {
     if (!_formKey.currentState!.validate()) return;
+
+    final inicial = widget.inicial;
+    if (inicial != null) {
+      Navigator.of(context).pop(
+        inicial.copyWith(
+          vendedorEmail: _vendedor,
+          cliente: _cliente.text.trim(),
+          direccion: _direccion.text.trim(),
+          zona: _zona.text.trim(),
+          telefono: _telefono.text.trim(),
+          bidonesSolicitados: int.parse(_bidones.text),
+          notas: _notas.text.trim(),
+          prioridad: _prioridad,
+        ),
+      );
+      return;
+    }
 
     final ahora = DateTime.now();
     Navigator.of(context).pop(
@@ -161,7 +209,7 @@ class _FormularioPedidoState extends State<_FormularioPedido> {
             spacing: 12,
             children: [
               Text(
-                'Nuevo pedido',
+                widget.inicial == null ? 'Nuevo pedido' : 'Editar pedido',
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               if (widget.vendedores.isNotEmpty)
@@ -226,7 +274,9 @@ class _FormularioPedidoState extends State<_FormularioPedido> {
               ),
               FilledButton(
                 onPressed: _guardar,
-                child: const Text('Guardar pedido'),
+                child: Text(
+                  widget.inicial == null ? 'Guardar pedido' : 'Guardar cambios',
+                ),
               ),
             ],
           ),

@@ -72,6 +72,7 @@ class _PantallaVendedorState extends State<PantallaVendedor> {
       widget.cargas ?? SupabaseCargasRepository();
   List<Pedido> _ruta = [];
   List<Pedido> _completadosHoy = [];
+  List<Pedido> _noEntregados = [];
   bool _cargando = true;
   bool _guardando = false;
   String? _error;
@@ -149,6 +150,7 @@ class _PantallaVendedorState extends State<PantallaVendedor> {
                   DateUtils.isSameDay(pedido.fechaCompletado, DateTime.now()),
             )
             .toList();
+        _noEntregados = pedidos.where((pedido) => pedido.noEntregado).toList();
         _cargando = false;
         _error = null;
       });
@@ -277,6 +279,15 @@ class _PantallaVendedorState extends State<PantallaVendedor> {
     await _ejecutar(
       () => widget.repositorio.completar(pedido, cierre),
       'No se pudo completar el pedido. Vuelve a intentarlo.',
+    );
+  }
+
+  Future<void> _noEntregado(Pedido pedido) async {
+    final motivo = await pedirMotivoNoEntrega(context, pedido);
+    if (motivo == null || !mounted) return;
+    await _ejecutar(
+      () => widget.repositorio.marcarNoEntregado(pedido, motivo),
+      'No se pudo guardar. Vuelve a intentarlo.',
     );
   }
 
@@ -488,6 +499,23 @@ class _PantallaVendedorState extends State<PantallaVendedor> {
               textAlign: TextAlign.center,
             ),
           ),
+        if (_noEntregados.isNotEmpty)
+          ExpansionTile(
+            title: Text('No entregados (${_noEntregados.length})'),
+            subtitle: const Text('El administrador los vuelve a programar'),
+            children: [
+              for (final pedido in _noEntregados)
+                ListTile(
+                  leading: const Icon(Icons.cancel, color: Colors.orange),
+                  title: Text(pedido.cliente),
+                  subtitle: Text(
+                    pedido.motivoNoEntrega.isEmpty
+                        ? pedido.direccion
+                        : '${pedido.direccion} · ${pedido.motivoNoEntrega}',
+                  ),
+                ),
+            ],
+          ),
         if (_completadosHoy.isNotEmpty)
           ExpansionTile(
             title: Text('Completados hoy (${_completadosHoy.length})'),
@@ -602,6 +630,10 @@ class _PantallaVendedorState extends State<PantallaVendedor> {
                       icon: const Icon(Icons.arrow_downward),
                     ),
                     const SizedBox(width: 8),
+                    TextButton(
+                      onPressed: _guardando ? null : () => _noEntregado(pedido),
+                      child: const Text('No entregado'),
+                    ),
                     FilledButton(
                       onPressed: _guardando ? null : () => _completar(pedido),
                       child: const Text('Completar'),
@@ -615,6 +647,51 @@ class _PantallaVendedorState extends State<PantallaVendedor> {
       ],
     );
   }
+}
+
+/// Motivos tipicos para no tener que escribirlos en la calle.
+const motivosNoEntrega = [
+  'Cliente ausente',
+  'Direccion incorrecta',
+  'Cliente rechazo el pedido',
+  'Sin acceso al lugar',
+];
+
+/// Pide por que no se pudo entregar; nulo si se cancela.
+Future<String?> pedirMotivoNoEntrega(BuildContext context, Pedido pedido) {
+  final otro = TextEditingController();
+  return showDialog<String>(
+    context: context,
+    builder: (contexto) => AlertDialog(
+      title: Text('No se entrego a ${pedido.cliente}'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final motivo in motivosNoEntrega)
+            OutlinedButton(
+              onPressed: () => Navigator.pop(contexto, motivo),
+              child: Text(motivo),
+            ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: otro,
+            decoration: const InputDecoration(labelText: 'Otro motivo'),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(contexto),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(contexto, otro.text.trim()),
+          child: const Text('Guardar'),
+        ),
+      ],
+    ),
+  );
 }
 
 String resumenCierre(CierrePedido cierre) {
