@@ -43,3 +43,6 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Clave de Firebase: no va en el repositorio
+android/app/google-services.json
