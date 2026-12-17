@@ -546,10 +546,23 @@ create policy "clientes_vendedor_alta" on public.clientes
   with check (public.ruteando_es_vendedor_activo());
 
 -- Datos para emitirle facturas a un cliente (los completa el administrador).
-alter table public.clientes add column if not exists rut text not null default '';
-alter table public.clientes add column if not exists razon_social text
-  not null default '';
-alter table public.clientes add column if not exists giro text not null default '';
+-- Son opcionales: el Excel de clientes no los trae, asi que pueden quedar en
+-- NULL hasta que se factura.
+alter table public.clientes add column if not exists rut text;
+alter table public.clientes add column if not exists razon_social text;
+alter table public.clientes add column if not exists giro text;
+
+-- Si las columnas ya existian con "not null default ''", se sueltan y los
+-- vacios pasan a NULL (se puede repetir sin dano).
+alter table public.clientes alter column rut drop not null;
+alter table public.clientes alter column rut drop default;
+alter table public.clientes alter column razon_social drop not null;
+alter table public.clientes alter column razon_social drop default;
+alter table public.clientes alter column giro drop not null;
+alter table public.clientes alter column giro drop default;
+update public.clientes set rut = null where rut = '';
+update public.clientes set razon_social = null where razon_social = '';
+update public.clientes set giro = null where giro = '';
 
 -- ============================================================
 -- CARGA DEL CAMION (lo que cada vendedor se lleva, por producto y dia)

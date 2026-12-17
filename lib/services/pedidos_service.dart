@@ -277,9 +277,12 @@ class SupabasePedidosRepository implements PedidosRepository {
         'telefono': cliente.telefono,
         // Aqui si se envian vacias: asi se pueden borrar las notas.
         'notas': cliente.notas,
-        'rut': cliente.rut,
-        'razon_social': cliente.razonSocial,
-        'giro': cliente.giro,
+        // Los datos de factura son opcionales: vacios quedan en NULL.
+        'rut': cliente.rut.isEmpty ? null : cliente.rut,
+        'razon_social': cliente.razonSocial.isEmpty
+            ? null
+            : cliente.razonSocial,
+        'giro': cliente.giro.isEmpty ? null : cliente.giro,
       },
       filters: {'id': SupabaseConfig.eq(cliente.id)},
     );
