@@ -138,7 +138,7 @@ void main() {
     expect((await repositorio.listar()).single.porCobrar, isTrue);
 
     await _abrirAdmin(tester, repositorio);
-    await tester.tap(find.text('Por cobrar (1)'));
+    await tester.tap(find.text('Fiado por cobrar (1)'));
     await tester.pumpAndSettle();
     expect(find.text(r'Total por cobrar: $5.000'), findsOneWidget);
 
@@ -147,7 +147,7 @@ void main() {
     final venta = (await repositorio.listar()).single;
     expect(venta.pagado, isTrue);
     expect(venta.fechaPagado, isNotNull);
-    expect(find.text('Por cobrar (0)'), findsOneWidget);
+    expect(find.text('Fiado por cobrar (0)'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -159,7 +159,7 @@ void main() {
     ]);
     await _abrirAdmin(tester, repositorio);
 
-    await tester.tap(find.text('No entregados (1)'));
+    await tester.tap(find.text('Entregas fallidas (1)'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Cerrado'), findsOneWidget);
 
@@ -169,7 +169,25 @@ void main() {
     final pedido = (await repositorio.listar()).single;
     expect(pedido.pendiente, isTrue);
     expect(pedido.motivoNoEntrega, isEmpty);
-    expect(find.text('No entregados (0)'), findsOneWidget);
+    expect(find.text('Entregas fallidas (0)'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('las pestañas vacías explican qué se cuenta en ellas', (
+    tester,
+  ) async {
+    final repositorio = MemoriaPedidosRepository([_pedido('a')]);
+    await _abrirAdmin(tester, repositorio);
+
+    await tester.tap(find.text('Entregas fallidas (0)'));
+    await tester.pumpAndSettle();
+    expect(find.text('No hay entregas fallidas.'), findsOneWidget);
+    expect(find.textContaining('Los pendientes están en En ruta'), findsOneWidget);
+
+    await tester.tap(find.text('Fiado por cobrar (0)'));
+    await tester.pumpAndSettle();
+    expect(find.text('No hay ventas fiadas por cobrar.'), findsOneWidget);
+    expect(find.textContaining('hasta que las marques como cobradas'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
