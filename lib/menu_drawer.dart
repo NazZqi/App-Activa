@@ -100,12 +100,6 @@ class AppMenuDrawer extends StatelessWidget {
                     onTap: () => _abrirRuta(context, '/clientes'),
                   ),
                   _DrawerRouteTile(
-                    icon: Icons.alt_route,
-                    title: 'Rutas',
-                    selected: currentRoute == '/rutas',
-                    onTap: () => _abrirRuta(context, '/rutas'),
-                  ),
-                  _DrawerRouteTile(
                     icon: Icons.people_alt_outlined,
                     title: 'Repartidores',
                     selected: currentRoute == '/repartidores',

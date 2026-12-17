@@ -2,12 +2,41 @@ import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../colores.dart';
+import '../directions_service.dart' show RutaCalculada;
 import '../models/pedido.dart';
 import '../pantalla_vendedor.dart' show resumenCierre;
 import 'mapa_rutas.dart';
 
 /// Con menos de esto desde el ultimo GPS se considera "en vivo".
 const vivoHasta = Duration(minutes: 2);
+
+/// La ruta que se calculo para un repartidor, a la espera de que el
+/// administrador la envie.
+class PropuestaRuta {
+  const PropuestaRuta({
+    required this.correo,
+    required this.origen,
+    required this.motivo,
+    required this.ruta,
+    required this.paradas,
+    this.omitidos = 0,
+  });
+
+  final String correo;
+  final String origen;
+
+  /// Por que parte de ahi (Activa, su GPS o su ultima entrega).
+  final String motivo;
+  final RutaCalculada ruta;
+
+  /// Los pedidos en el orden en que se visitan.
+  final List<Pedido> paradas;
+
+  /// Pendientes que no entraron por el limite de paradas.
+  final int omitidos;
+
+  List<String> get ids => [for (final pedido in paradas) pedido.id];
+}
 
 /// Pedidos del dia de un repartidor y su ultima ubicacion conocida.
 class AvanceRepartidor {
@@ -125,6 +154,12 @@ class RepartidoresEnRuta extends StatefulWidget {
     required this.onEliminar,
     this.onEditar,
     this.ahora,
+    this.propuesta,
+    this.optimizando,
+    this.progreso = '',
+    this.onOptimizar,
+    this.onEnviarOrden,
+    this.onDescartarRuta,
   });
 
   final List<AvanceRepartidor> avances;
@@ -136,6 +171,16 @@ class RepartidoresEnRuta extends StatefulWidget {
 
   /// Se fija en las pruebas.
   final DateTime Function()? ahora;
+
+  /// Ruta calculada que se dibuja en el mapa hasta enviarla o descartarla.
+  final PropuestaRuta? propuesta;
+
+  /// Correo del repartidor cuya ruta se esta calculando.
+  final String? optimizando;
+  final String progreso;
+  final void Function(AvanceRepartidor avance)? onOptimizar;
+  final VoidCallback? onEnviarOrden;
+  final VoidCallback? onDescartarRuta;
 
   @override
   State<RepartidoresEnRuta> createState() => _RepartidoresEnRutaState();
@@ -251,11 +296,34 @@ class _RepartidoresEnRutaState extends State<RepartidoresEnRuta> {
       _encuadre = [for (final m in marcadores) m.punto];
     }
 
-    final mapa = MapaRutas(
-      encuadrar: _encuadre,
-      marcadores: marcadores,
-      lineas: lineas,
-    );
+    final propuesta = widget.propuesta;
+    // Con una ruta calculada el mapa muestra solo ese recorrido.
+    final mapa = propuesta == null
+        ? MapaRutas(
+            encuadrar: _encuadre,
+            marcadores: marcadores,
+            lineas: lineas,
+          )
+        : MapaRutas(
+            puntos: propuesta.ruta.puntos,
+            colorRuta: azulActiva,
+            marcadores: [
+              MarcadorMapa(
+                punto: propuesta.ruta.puntos.first,
+                color: azulActiva,
+                titulo: 'Origen: ${propuesta.origen}',
+              ),
+              for (final (i, parada) in propuesta.paradas.indexed)
+                MarcadorMapa(
+                  punto: propuesta.ruta.puntosParadas[i],
+                  color: i == propuesta.paradas.length - 1
+                      ? Colors.red
+                      : Colors.blue,
+                  numero: i + 1,
+                  titulo: '${parada.cliente} · ${parada.direccion}',
+                ),
+            ],
+          );
     final lista = widget.avances.isEmpty
         ? const Center(child: Text('No hay repartidores.'))
         : ListView(
@@ -268,6 +336,20 @@ class _RepartidoresEnRutaState extends State<RepartidoresEnRuta> {
                   onTap: () => _centrar(avance),
                   onEliminar: widget.onEliminar,
                   onEditar: widget.onEditar,
+                  propuesta: propuesta?.correo == avance.correo
+                      ? propuesta
+                      : null,
+                  calculando: widget.optimizando == avance.correo,
+                  progreso: widget.progreso,
+                  // Mientras se calcula o se revisa una ruta no se abre otra.
+                  onOptimizar:
+                      widget.onOptimizar == null ||
+                          widget.optimizando != null ||
+                          propuesta != null
+                      ? null
+                      : () => widget.onOptimizar!(avance),
+                  onEnviarOrden: widget.onEnviarOrden,
+                  onDescartarRuta: widget.onDescartarRuta,
                 ),
             ],
           );
@@ -302,6 +384,12 @@ class _TarjetaRepartidor extends StatelessWidget {
     required this.onTap,
     required this.onEliminar,
     this.onEditar,
+    this.propuesta,
+    this.calculando = false,
+    this.progreso = '',
+    this.onOptimizar,
+    this.onEnviarOrden,
+    this.onDescartarRuta,
   });
 
   final AvanceRepartidor avance;
@@ -309,6 +397,14 @@ class _TarjetaRepartidor extends StatelessWidget {
   final VoidCallback onTap;
   final void Function(Pedido pedido) onEliminar;
   final void Function(Pedido pedido)? onEditar;
+  final PropuestaRuta? propuesta;
+  final bool calculando;
+  final String progreso;
+
+  /// Null mientras no se pueda calcular otra ruta.
+  final VoidCallback? onOptimizar;
+  final VoidCallback? onEnviarOrden;
+  final VoidCallback? onDescartarRuta;
 
   @override
   Widget build(BuildContext context) {
@@ -395,8 +491,106 @@ class _TarjetaRepartidor extends StatelessWidget {
                   ),
               ],
             ),
+            if (propuesta != null)
+              _RutaPropuesta(
+                propuesta: propuesta!,
+                onEnviar: onEnviarOrden,
+                onDescartar: onDescartarRuta,
+              )
+            else if (calculando)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                child: Row(
+                  children: [
+                    const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        progreso.isEmpty ? 'Calculando la ruta...' : progreso,
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else if (avance.pendientes.length >= 2)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    onPressed: onOptimizar,
+                    icon: const Icon(Icons.alt_route),
+                    label: const Text('Optimizar ruta'),
+                  ),
+                ),
+              ),
           ] else
             const SizedBox(height: 8),
+        ],
+      ),
+    );
+  }
+}
+
+/// Resumen de la ruta calculada y los botones para enviarla o descartarla.
+class _RutaPropuesta extends StatelessWidget {
+  const _RutaPropuesta({
+    required this.propuesta,
+    required this.onEnviar,
+    required this.onDescartar,
+  });
+
+  final PropuestaRuta propuesta;
+  final VoidCallback? onEnviar;
+  final VoidCallback? onDescartar;
+
+  @override
+  Widget build(BuildContext context) {
+    final ruta = propuesta.ruta;
+    final km = (ruta.distanciaMetros / 1000).toStringAsFixed(1);
+    final minutos = (ruta.duracionSegundos / 60).round();
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: azulActiva.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Ruta propuesta: ${propuesta.paradas.length} paradas · $km km · '
+            '$minutos min',
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 4),
+          Text(propuesta.motivo),
+          if (propuesta.omitidos > 0)
+            Text(
+              'La ruta admite ${propuesta.paradas.length} paradas: '
+              'quedaron ${propuesta.omitidos} pedidos al final.',
+            ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.icon(
+                onPressed: onEnviar,
+                icon: const Icon(Icons.send),
+                label: const Text('Enviar orden'),
+              ),
+              TextButton(
+                onPressed: onDescartar,
+                child: const Text('Descartar'),
+              ),
+            ],
+          ),
         ],
       ),
     );

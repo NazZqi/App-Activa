@@ -32,12 +32,6 @@ class _PantallaPrincipalState extends State<PantallaPrincipal> {
     Navigator.of(context).pushReplacementNamed('/repartidores');
   }
 
-  void _abrirRutas(BuildContext context) {
-    liberarFocoPlataforma();
-    Navigator.pop(context);
-    Navigator.of(context).pushReplacementNamed('/rutas');
-  }
-
   @override
   Widget build(BuildContext context) {
     final esLayoutAmplio = MediaQuery.sizeOf(context).width >= 760;
@@ -139,11 +133,6 @@ class _PantallaPrincipalState extends State<PantallaPrincipal> {
                   Navigator.pop(context);
                   _abrirRutaInicio(context, '/clientes');
                 },
-              ),
-              ListTile(
-                leading: const Icon(Icons.alt_route),
-                title: const Text('Rutas'),
-                onTap: () => _abrirRutas(context),
               ),
               ListTile(
                 leading: const Icon(Icons.people_alt_outlined),
@@ -397,13 +386,6 @@ class _InicioSidebar extends StatelessWidget {
                     height: itemHeight,
                     compacto: compacto,
                     onTap: () => onAbrirRuta('/clientes'),
-                  ),
-                  _InicioSidebarItem(
-                    icon: Icons.alt_route,
-                    title: 'Rutas',
-                    height: itemHeight,
-                    compacto: compacto,
-                    onTap: () => onAbrirRuta('/rutas'),
                   ),
                   _InicioSidebarItem(
                     icon: Icons.people_alt_outlined,
