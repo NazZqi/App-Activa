@@ -29,9 +29,14 @@ class PantallaPedidosAdmin extends StatefulWidget {
     this.ubicar,
     this.ahora,
     this.descargar,
+    this.rutas,
   });
 
   final PedidosRepository repositorio;
+
+  /// Calcula la ruta de cada repartidor; por defecto, OpenStreetMap. Se
+  /// reemplaza en las pruebas.
+  final RutasOsm? rutas;
 
   /// Cada vendedor trae al menos `correo` y `nombre`.
   final Future<List<Map<String, String>>> Function() cargarVendedores;
@@ -63,6 +68,15 @@ class _PantallaPedidosAdminState extends State<PantallaPedidosAdmin> {
   bool _abriendoFormulario = false;
   Timer? _refresco;
   RutasOsm? _rutas;
+
+  /// La ruta admite como maximo estas paradas.
+  static const _maximoParadas = 25;
+
+  /// Ruta calculada que espera confirmacion y el repartidor del que se
+  /// esta calculando una.
+  PropuestaRuta? _propuesta;
+  String? _optimizando;
+  String _progreso = '';
 
   DateTime get _ahora => widget.ahora?.call() ?? DateTime.now();
 
@@ -138,6 +152,94 @@ class _PantallaPedidosAdminState extends State<PantallaPedidosAdmin> {
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(mensaje)));
+  }
+
+  /// Ordena los pendientes de un repartidor por el menor recorrido y deja la
+  /// ruta en el mapa hasta que el administrador la envie o la descarte.
+  Future<void> _optimizar(AvanceRepartidor avance) async {
+    if (_optimizando != null) return;
+    final pendientes = avance.pendientes;
+    if (pendientes.length < 2) return;
+    // Los prioritarios entran primero si no caben todos.
+    final elegidos = [
+      ...pendientes.where((p) => p.prioridad),
+      ...pendientes.where((p) => !p.prioridad),
+    ].take(_maximoParadas).toList();
+    final propios = _pedidos
+        .where((p) => p.vendedorEmail.toLowerCase().trim() == avance.correo)
+        .toList();
+    final partida = puntoDePartida(propios, avance.gps, _ahora);
+    setState(() {
+      _optimizando = avance.correo;
+      _progreso = '';
+      _propuesta = null;
+    });
+    try {
+      final ruta = await (widget.rutas ?? (_rutas ??= RutasOsm())).calcular(
+        origen: partida.origen,
+        paradas: [for (final pedido in elegidos) direccionParada(pedido)],
+        alBuscar: (actual, total) {
+          if (!mounted) return;
+          setState(
+            () => _progreso = 'Buscando direcciones ($actual de $total)...',
+          );
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        _propuesta = PropuestaRuta(
+          correo: avance.correo,
+          origen: partida.origen,
+          motivo: partida.motivo,
+          ruta: ruta,
+          paradas: [for (final i in ruta.orden) elegidos[i]],
+          omitidos: pendientes.length - elegidos.length,
+        );
+      });
+    } catch (e) {
+      debugPrint('No se pudo calcular la ruta: $e');
+      if (mounted) {
+        _avisar(
+          e is ErrorRuta
+              ? e.mensaje
+              : 'No se pudo calcular la ruta. Revisa la conexion e intenta '
+                    'de nuevo.',
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _optimizando = null;
+          _progreso = '';
+        });
+      }
+    }
+  }
+
+  /// Deja la lista del vendedor en el orden de la ruta calculada.
+  Future<void> _enviarOrden() async {
+    final propuesta = _propuesta;
+    if (propuesta == null) return;
+    final ids = propuesta.ids;
+    try {
+      // Se relee: el vendedor pudo cerrar o agregar pedidos mientras tanto.
+      final vigentes = ordenarRuta(
+        await widget.repositorio.listar(vendedorEmail: propuesta.correo),
+      );
+      final ruta = aplicarOrdenRuta(vigentes, ids);
+      await widget.repositorio.guardarOrden(ruta);
+      if (!mounted) return;
+      final fuera = ruta.where((p) => !ids.contains(p.id)).length;
+      setState(() => _propuesta = null);
+      _avisar(
+        'Orden enviado a ${_nombreVendedor(propuesta.correo)}.'
+        '${fuera == 0 ? '' : ' Fuera de la ruta, al final: $fuera.'}',
+      );
+      await _cargar();
+    } catch (e) {
+      debugPrint('No se pudo guardar el orden: $e');
+      if (mounted) _avisar('No se pudo guardar el orden.');
+    }
   }
 
   Future<void> _nuevo() async {
@@ -424,6 +526,12 @@ class _PantallaPedidosAdminState extends State<PantallaPedidosAdmin> {
                       onEliminar: _eliminar,
                       onEditar: _editar,
                       ahora: widget.ahora,
+                      propuesta: _propuesta,
+                      optimizando: _optimizando,
+                      progreso: _progreso,
+                      onOptimizar: _optimizar,
+                      onEnviarOrden: _enviarOrden,
+                      onDescartarRuta: () => setState(() => _propuesta = null),
                     ),
                     _ancho(_listaNoEntregados(noEntregados)),
                     _ancho(_listaPorCobrar(porCobrar)),

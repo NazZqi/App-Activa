@@ -9,12 +9,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ruteando_app/models/cliente.dart';
 import 'package:ruteando_app/location_service.dart';
 import 'package:ruteando_app/models/pedido.dart';
-import 'package:ruteando_app/pantalla_ruta.dart';
 import 'package:ruteando_app/pantalla_pedidos_admin.dart';
 import 'package:ruteando_app/widgets/mapa_rutas.dart';
 import 'package:ruteando_app/pantalla_vendedor.dart';
 import 'package:ruteando_app/services/pedidos_service.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 const _email = 'vendedor@demo.cl';
 
@@ -352,93 +350,107 @@ void main() {
     expect(ordenada.map((p) => p.orden), [0, 1, 2, 3]);
   });
 
-  testWidgets('Rutas carga como paradas los pedidos del vendedor', (
-    tester,
+  Future<void> abrirAdminConRutas(
+    WidgetTester tester,
+    PedidosRepository repositorio,
+    RutasOsm rutas,
   ) async {
-    SharedPreferences.setMockInitialValues({});
-    tester.view.physicalSize = const Size(1200, 1000);
+    tester.view.physicalSize = const Size(1400, 1400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final repositorio = MemoriaPedidosRepository([
-      _pedido('a', 0),
-      _pedido('b', 1),
-    ]);
-
     await tester.pumpWidget(
       MaterialApp(
-        home: PantallaRuta(
-          pedidos: repositorio,
+        home: PantallaPedidosAdmin(
+          repositorio: repositorio,
           cargarVendedores: () async => [
             {'correo': _email, 'nombre': 'Ana'},
           ],
+          ubicar: (_) async => const LatLng(-33.0, -71.0),
+          rutas: rutas,
         ),
       ),
     );
     await tester.pumpAndSettle();
+  }
 
-    await tester.tap(find.text('Cargar pedidos'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Ana'));
-    await tester.pumpAndSettle();
+  testWidgets(
+    'En ruta: optimizar muestra la ruta y envia el orden al vendedor',
+    (tester) async {
+      final repositorio = MemoriaPedidosRepository([
+        _pedido('a', 0),
+        _pedido('b', 1),
+      ]);
+      // La matriz hace mas barato visitar primero la segunda parada.
+      await abrirAdminConRutas(
+        tester,
+        repositorio,
+        _rutasFalsas([
+          [0, 9, 1],
+          [9, 0, 1],
+          [1, 1, 0],
+        ]),
+      );
 
-    expect(find.text('Paradas (2)'), findsOneWidget);
-    // Sin ruta generada no hay nada que enviar.
-    expect(find.text('Enviar orden al vendedor'), findsNothing);
-  });
+      // Sin ruta calculada no hay nada que enviar.
+      expect(find.text('Enviar orden'), findsNothing);
+      await tester.tap(find.text('Optimizar ruta'));
+      await tester.pumpAndSettle();
 
-  testWidgets('Rutas envia al vendedor el orden optimizado', (tester) async {
-    SharedPreferences.setMockInitialValues({});
-    tester.view.physicalSize = const Size(1200, 1000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+      expect(find.textContaining('Ruta propuesta: 2 paradas'), findsOneWidget);
+      expect(find.text('Optimizar ruta'), findsNothing);
+      // Calcular la ruta no cambia el orden guardado hasta enviarla.
+      expect(
+        ordenarRuta(
+          await repositorio.listar(vendedorEmail: _email),
+        ).map((p) => p.id),
+        ['a', 'b'],
+      );
+
+      await tester.tap(find.text('Enviar orden'));
+      await tester.pumpAndSettle();
+
+      final ruta = ordenarRuta(await repositorio.listar(vendedorEmail: _email));
+      expect(ruta.map((p) => p.id), ['b', 'a']);
+      expect(find.text('Enviar orden'), findsNothing);
+      expect(find.text('Optimizar ruta'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('En ruta: descartar la ruta no cambia el orden', (tester) async {
     final repositorio = MemoriaPedidosRepository([
       _pedido('a', 0),
       _pedido('b', 1),
     ]);
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: PantallaRuta(
-          pedidos: repositorio,
-          cargarVendedores: () async => [
-            {'correo': _email, 'nombre': 'Ana'},
-          ],
-          // La matriz hace mas barato visitar primero la segunda parada.
-          rutas: _rutasFalsas([
-            [0, 9, 1],
-            [9, 0, 1],
-            [1, 1, 0],
-          ]),
-        ),
-      ),
+    await abrirAdminConRutas(
+      tester,
+      repositorio,
+      _rutasFalsas([
+        [0, 9, 1],
+        [9, 0, 1],
+        [1, 1, 0],
+      ]),
     );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Cargar pedidos'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Ana'));
+    await tester.tap(find.text('Optimizar ruta'));
     await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.text('Enviar orden al vendedor'));
-    await tester.tap(find.text('Enviar orden al vendedor'));
+    await tester.tap(find.text('Descartar'));
     await tester.pumpAndSettle();
 
-    final ruta = ordenarRuta(await repositorio.listar(vendedorEmail: _email));
-    expect(ruta.map((p) => p.id), ['b', 'a']);
-
-    // Al cambiar el origen la ruta deja de valer.
-    await tester.enterText(find.widgetWithText(TextField, 'Origen'), 'Otro');
-    await tester.pump();
-    expect(find.text('Enviar orden al vendedor'), findsNothing);
-    await tester.pump(const Duration(seconds: 4));
+    expect(find.text('Enviar orden'), findsNothing);
+    expect(find.text('Optimizar ruta'), findsOneWidget);
+    expect(
+      ordenarRuta(
+        await repositorio.listar(vendedorEmail: _email),
+      ).map((p) => p.id),
+      ['a', 'b'],
+    );
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('con entregas hoy la ruta parte del GPS del vendedor', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({});
-    tester.view.physicalSize = const Size(1200, 1000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
     final repositorio = MemoriaPedidosRepository([
       _pedido('a', 0).copyWith(
         cierre: const CierrePedido(
@@ -450,72 +462,68 @@ void main() {
         fechaCompletado: DateTime.now(),
       ),
       _pedido('b', 1),
+      _pedido('c', 2),
     ]);
     await repositorio.guardarUbicacion(_email, -33.1, -71.5);
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: PantallaRuta(
-          pedidos: repositorio,
-          cargarVendedores: () async => [
-            {'correo': _email, 'nombre': 'Ana'},
-          ],
-          rutas: _rutasFalsas([
-            [0, 1],
-            [1, 0],
-          ]),
-        ),
-      ),
+    await abrirAdminConRutas(
+      tester,
+      repositorio,
+      _rutasFalsas([
+        [0, 1, 1],
+        [1, 0, 1],
+        [1, 1, 0],
+      ]),
     );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Cargar pedidos'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Ana'));
-    await tester.pumpAndSettle();
 
-    final origen = tester.widget<TextField>(
-      find.widgetWithText(TextField, 'Origen'),
-    );
-    expect(origen.controller!.text, '-33.1,-71.5');
-    await tester.pump(const Duration(seconds: 13));
-  });
-
-  testWidgets('Rutas usa el menu comun, con acceso a pedidos', (tester) async {
-    SharedPreferences.setMockInitialValues({});
-    tester.view.physicalSize = const Size(1200, 1000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-
-    await tester.pumpWidget(const MaterialApp(home: PantallaRuta()));
-    await tester.pumpAndSettle();
-    tester.state<ScaffoldState>(find.byType(Scaffold)).openDrawer();
-    await tester.pumpAndSettle();
-
-    // Sin sesion el rol es repartidor; el admin ve "Pedidos" en el mismo menu.
-    expect(find.text('Mis pedidos'), findsOneWidget);
-  });
-
-  testWidgets('si el servicio falla no queda "Calculando..."', (tester) async {
-    SharedPreferences.setMockInitialValues({});
-    tester.view.physicalSize = const Size(1200, 1000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: PantallaRuta(
-          rutas: RutasOsm(
-            cliente: MockClient((_) async => http.Response('', 503)),
-            pausaBusqueda: Duration.zero,
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
     await tester.tap(find.text('Optimizar ruta'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Calculando...'), findsNothing);
+    expect(find.textContaining('Parte desde su ubicacion'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('si el servicio de rutas falla avisa y no deja nada a medias', (
+    tester,
+  ) async {
+    final repositorio = MemoriaPedidosRepository([
+      _pedido('a', 0),
+      _pedido('b', 1),
+    ]);
+    await abrirAdminConRutas(
+      tester,
+      repositorio,
+      RutasOsm(
+        cliente: MockClient((_) async => http.Response('', 503)),
+        pausaBusqueda: Duration.zero,
+      ),
+    );
+
+    await tester.tap(find.text('Optimizar ruta'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SnackBar), findsOneWidget);
+    expect(find.text('Enviar orden'), findsNothing);
+    expect(find.text('Calculando la ruta...'), findsNothing);
+    // Se puede volver a intentar.
+    expect(find.text('Optimizar ruta'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('con un solo pendiente no se ofrece optimizar la ruta', (
+    tester,
+  ) async {
+    final repositorio = MemoriaPedidosRepository([_pedido('a', 0)]);
+    await abrirAdminConRutas(
+      tester,
+      repositorio,
+      _rutasFalsas([
+        [0, 1],
+        [1, 0],
+      ]),
+    );
+
+    expect(find.text('Optimizar ruta'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
   });
 
   test('ordena las paradas por el menor recorrido', () {

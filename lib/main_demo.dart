@@ -10,7 +10,6 @@ import 'models/pedido.dart';
 import 'models/producto_inventario.dart';
 import 'pantalla_clientes.dart';
 import 'pantalla_pedidos_admin.dart';
-import 'pantalla_ruta.dart';
 import 'pantalla_vendedor.dart';
 import 'services/cargas_service.dart';
 import 'services/pedidos_service.dart';
@@ -241,18 +240,6 @@ class DemoRuteando extends StatelessWidget {
           Icons.groups,
           'Ver y crear clientes',
           () => _abrir(context, PantallaClientes(repositorio: repositorio)),
-        ),
-        (
-          Icons.map,
-          'Armar la ruta en el mapa',
-          () => _abrir(
-            context,
-            PantallaRuta(
-              pedidos: repositorio,
-              cargarVendedores: _vendedores,
-              demo: true,
-            ),
-          ),
         ),
       ],
     ),

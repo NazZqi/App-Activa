@@ -18,10 +18,10 @@ void main() {
 
     await tester.tap(find.text('Soy el administrador'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Armar la ruta en el mapa'));
+    expect(find.text('Armar la ruta en el mapa'), findsNothing);
+    await tester.tap(find.text('Ver y crear pedidos'));
     await tester.pumpAndSettle();
-    expect(find.text('Cargar pedidos'), findsOneWidget);
-    expect(find.text('Asignar ruta'), findsNothing);
+    expect(find.text('Pedidos y repartidores'), findsOneWidget);
     expect(find.byTooltip('Cuenta'), findsNothing);
   });
 }

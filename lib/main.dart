@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'menu_drawer.dart';
 import 'persistencia_rutas.dart';
-import 'pantalla_ruta.dart';
 import 'roles.dart';
 import 'pantalla_inventario.dart';
 import 'pantalla_clientes.dart';
@@ -352,8 +351,6 @@ class _RuteandoAppState extends State<RuteandoApp> {
             const PantallaProtegidaAdmin(pantalla: PantallaPrincipal()),
         '/repartidores': (context) =>
             const PantallaProtegidaAdmin(pantalla: PantallaConductores()),
-        '/rutas': (context) =>
-            const PantallaProtegidaAdmin(pantalla: PantallaRuta()),
         '/inventario': (context) =>
             const PantallaProtegidaAdmin(pantalla: PantallaInventario()),
         // La empresa recibe su cuenta de administrador: ya no se registra.
@@ -373,6 +370,7 @@ class _RuteandoAppState extends State<RuteandoApp> {
         '/ubicaciones': _pantallaPedidosAdmin,
         '/monitoreo-entregas': _pantallaPedidosAdmin,
         '/asignacion-rutas': _pantallaPedidosAdmin,
+        '/rutas': _pantallaPedidosAdmin,
         '/clientes': (context) => PantallaProtegidaAdmin(
           pantalla: PantallaClientes(
             repositorio: SupabasePedidosRepository(),
