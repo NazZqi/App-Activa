@@ -93,6 +93,7 @@ void main() {
     expect(find.text('Última compra'), findsOneWidget);
     expect(find.text('01/05/2026'), findsOneWidget);
     expect(find.text('Nuevo cliente'), findsOneWidget);
+    expect(find.text('Cargar desde Excel'), findsOneWidget);
   });
 
   testWidgets('el buscador filtra la tabla', (tester) async {

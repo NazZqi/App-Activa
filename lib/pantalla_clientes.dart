@@ -166,11 +166,6 @@ class _PantallaClientesState extends State<PantallaClientes> {
         foregroundColor: Colors.white,
         actions: [
           IconButton(
-            tooltip: 'Cargar desde Excel',
-            onPressed: _cargando ? null : _importar,
-            icon: const Icon(Icons.group_add_outlined),
-          ),
-          IconButton(
             tooltip: 'Actualizar',
             onPressed: _cargar,
             icon: const Icon(Icons.refresh),
@@ -179,10 +174,24 @@ class _PantallaClientesState extends State<PantallaClientes> {
         ],
       ),
       drawer: widget.drawer,
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _cargando ? null : _nuevo,
-        icon: const Icon(Icons.person_add),
-        label: const Text('Nuevo cliente'),
+      floatingActionButton: Wrap(
+        spacing: 12,
+        runSpacing: 12,
+        alignment: WrapAlignment.end,
+        children: [
+          FloatingActionButton.extended(
+            heroTag: 'clientes_excel',
+            onPressed: _cargando ? null : _importar,
+            icon: const Icon(Icons.upload_file),
+            label: const Text('Cargar desde Excel'),
+          ),
+          FloatingActionButton.extended(
+            heroTag: 'clientes_nuevo',
+            onPressed: _cargando ? null : _nuevo,
+            icon: const Icon(Icons.person_add),
+            label: const Text('Nuevo cliente'),
+          ),
+        ],
       ),
       body: Material(
         color: Theme.of(context).colorScheme.surface,
