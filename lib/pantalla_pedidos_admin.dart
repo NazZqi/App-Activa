@@ -1,14 +1,20 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
 
+import 'package:flutter/material.dart';
+import 'package:latlong2/latlong.dart';
+
+import 'directions_service.dart';
 import 'models/cliente.dart';
 import 'models/pedido.dart';
 import 'pantalla_vendedor.dart' show resumenCierre;
 import 'services/pedidos_service.dart';
 import 'widgets/formulario_pedido.dart';
 import 'widgets/importar_clientes.dart';
+import 'widgets/repartidores_en_ruta.dart';
 import 'colores.dart';
 
-/// El administrador registra pedidos, los envia a un vendedor y ve su cierre.
+/// El administrador registra pedidos, los envia a un vendedor y sigue a cada
+/// repartidor: donde va, que entrego y que le falta.
 class PantallaPedidosAdmin extends StatefulWidget {
   const PantallaPedidosAdmin({
     super.key,
@@ -16,6 +22,8 @@ class PantallaPedidosAdmin extends StatefulWidget {
     required this.cargarVendedores,
     this.drawer,
     this.actions,
+    this.ubicar,
+    this.ahora,
   });
 
   final PedidosRepository repositorio;
@@ -25,6 +33,11 @@ class PantallaPedidosAdmin extends StatefulWidget {
   final Widget? drawer;
   final List<Widget>? actions;
 
+  /// Coordenadas de una direccion; por defecto, Nominatim. Se reemplaza en
+  /// las pruebas.
+  final Future<LatLng?> Function(String direccion)? ubicar;
+  final DateTime Function()? ahora;
+
   @override
   State<PantallaPedidosAdmin> createState() => _PantallaPedidosAdminState();
 }
@@ -32,24 +45,65 @@ class PantallaPedidosAdmin extends StatefulWidget {
 class _PantallaPedidosAdminState extends State<PantallaPedidosAdmin> {
   List<Pedido> _pedidos = [];
   List<Map<String, String>> _vendedores = [];
+  Map<String, Ubicacion> _ubicaciones = {};
   bool _cargando = true;
+  bool _consultando = false;
+
+  /// Se pidio recargar mientras habia una consulta en curso.
+  bool _recargarDespues = false;
   String? _error;
   bool _abriendoFormulario = false;
+  Timer? _refresco;
+  RutasOsm? _rutas;
+
+  DateTime get _ahora => widget.ahora?.call() ?? DateTime.now();
 
   @override
   void initState() {
     super.initState();
-    _cargar();
+    _cargar(releerVendedores: true);
+    // Seguimiento casi en vivo; la lista de vendedores casi no cambia.
+    _refresco = Timer.periodic(const Duration(seconds: 10), (_) => _cargar());
   }
 
-  Future<void> _cargar() async {
+  @override
+  void dispose() {
+    _refresco?.cancel();
+    super.dispose();
+  }
+
+  Future<LatLng?> _ubicar(String direccion) {
+    final ubicar = widget.ubicar;
+    if (ubicar != null) return ubicar(direccion);
+    return (_rutas ??= RutasOsm()).ubicar(direccion);
+  }
+
+  Future<void> _cargar({bool releerVendedores = false}) async {
+    if (_consultando) {
+      _recargarDespues = true;
+      return;
+    }
+    _consultando = true;
     try {
-      final vendedores = await widget.cargarVendedores();
+      if (releerVendedores || _vendedores.isEmpty) {
+        _vendedores = await widget.cargarVendedores();
+      }
       final pedidos = await widget.repositorio.listar();
+      final correos = {
+        for (final v in _vendedores) v['correo']?.toLowerCase().trim() ?? '',
+        for (final p in pedidos) p.vendedorEmail.toLowerCase().trim(),
+      }..remove('');
+      var ubicaciones = _ubicaciones;
+      try {
+        ubicaciones = await widget.repositorio.ubicaciones([...correos]);
+      } catch (e) {
+        // Sin ubicaciones igual se ven los pedidos.
+        debugPrint('No se pudieron cargar las ubicaciones: $e');
+      }
       if (!mounted) return;
       setState(() {
-        _vendedores = vendedores;
         _pedidos = pedidos;
+        _ubicaciones = ubicaciones;
         _cargando = false;
         _error = null;
       });
@@ -58,8 +112,15 @@ class _PantallaPedidosAdminState extends State<PantallaPedidosAdmin> {
       if (!mounted) return;
       setState(() {
         _cargando = false;
-        _error = 'No se pudieron cargar los pedidos.';
+        // Un fallo al refrescar no borra lo que ya se ve.
+        if (_pedidos.isEmpty) _error = 'No se pudieron cargar los pedidos.';
       });
+    } finally {
+      _consultando = false;
+      if (_recargarDespues && mounted) {
+        _recargarDespues = false;
+        unawaited(_cargar());
+      }
     }
   }
 
@@ -179,14 +240,24 @@ class _PantallaPedidosAdminState extends State<PantallaPedidosAdmin> {
 
   @override
   Widget build(BuildContext context) {
-    final pendientes = _pedidos.where((p) => !p.completado).toList();
-    final completados = _pedidos.where((p) => p.completado).toList();
+    final completados = _pedidos.where((p) => p.completado).toList()
+      ..sort((a, b) {
+        final fechaA = a.fechaCompletado ?? a.fechaCreacion;
+        final fechaB = b.fechaCompletado ?? b.fechaCreacion;
+        return fechaB.compareTo(fechaA);
+      });
+    final avances = avancePorRepartidor(
+      vendedores: _vendedores,
+      pedidos: _pedidos,
+      ubicaciones: _ubicaciones,
+      ahora: _ahora,
+    );
 
     return DefaultTabController(
       length: 2,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Pedidos'),
+          title: const Text('Pedidos y repartidores'),
           backgroundColor: azulActiva,
           foregroundColor: Colors.white,
           actions: [
@@ -197,7 +268,7 @@ class _PantallaPedidosAdminState extends State<PantallaPedidosAdmin> {
             ),
             IconButton(
               tooltip: 'Actualizar',
-              onPressed: _cargar,
+              onPressed: () => _cargar(releerVendedores: true),
               icon: const Icon(Icons.refresh),
             ),
             ...?widget.actions,
@@ -207,7 +278,7 @@ class _PantallaPedidosAdminState extends State<PantallaPedidosAdmin> {
             unselectedLabelColor: Colors.white70,
             indicatorColor: Colors.white,
             tabs: [
-              Tab(text: 'Pendientes (${pendientes.length})'),
+              const Tab(text: 'En ruta'),
               Tab(text: 'Completados (${completados.length})'),
             ],
           ),
@@ -220,18 +291,28 @@ class _PantallaPedidosAdminState extends State<PantallaPedidosAdmin> {
         ),
         body: Material(
           color: Theme.of(context).colorScheme.surface,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 760),
-              child: _cargando
-                  ? const Center(child: CircularProgressIndicator())
-                  : _error != null
-                  ? Center(child: Text(_error!))
-                  : TabBarView(
-                      children: [_lista(pendientes), _lista(completados)],
+          child: _cargando
+              ? const Center(child: CircularProgressIndicator())
+              : _error != null
+              ? Center(child: Text(_error!))
+              : TabBarView(
+                  // El mapa se arrastra; deslizar no debe cambiar de pestaña.
+                  physics: const NeverScrollableScrollPhysics(),
+                  children: [
+                    RepartidoresEnRuta(
+                      avances: avances,
+                      ubicar: _ubicar,
+                      onEliminar: _eliminar,
+                      ahora: widget.ahora,
                     ),
-            ),
-          ),
+                    Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 760),
+                        child: _lista(completados),
+                      ),
+                    ),
+                  ],
+                ),
         ),
       ),
     );

@@ -84,7 +84,7 @@ class RutasOsm {
     final puntos = <LatLng>[];
     for (var i = 0; i < textos.length; i++) {
       alBuscar?.call(i + 1, textos.length);
-      puntos.add(await _ubicar(textos[i]));
+      puntos.add(await ubicar(textos[i]));
     }
 
     var orden = List<int>.generate(paradas.length, (i) => i);
@@ -146,7 +146,8 @@ class RutasOsm {
     );
   }
 
-  Future<LatLng> _ubicar(String texto) async {
+  /// Coordenadas de [texto] con Nominatim; cada direccion se busca una vez.
+  Future<LatLng> ubicar(String texto) async {
     // La ubicacion actual llega como "latitud,longitud".
     final coordenadas = RegExp(
       r'^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$',

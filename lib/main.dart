@@ -6,10 +6,7 @@ import 'menu_drawer.dart';
 import 'models/producto_inventario.dart';
 import 'persistencia_rutas.dart';
 import 'pantalla_ruta.dart';
-import 'pantalla_ubicaciones.dart';
-import 'pantalla_asignacion_ruta.dart';
 import 'roles.dart';
-import 'pantalla_monitoreo_entregas.dart';
 import 'pantalla_inventario.dart';
 import 'pantalla_clientes.dart';
 import 'pantalla_pedidos_admin.dart';
@@ -391,22 +388,16 @@ class _RuteandoAppState extends State<RuteandoApp> {
             const PantallaProtegidaAdmin(pantalla: PantallaConductores()),
         '/rutas': (context) =>
             const PantallaProtegidaAdmin(pantalla: PantallaRuta()),
-        '/asignacion-rutas': (context) =>
-            const PantallaProtegidaAdmin(pantalla: PantallaAsignacionRuta()),
-        '/monitoreo-entregas': (context) =>
-            const PantallaProtegidaAdmin(pantalla: PantallaMonitoreoEntregas()),
         '/inventario': (context) =>
             const PantallaProtegidaAdmin(pantalla: PantallaInventario()),
         '/empresa': (context) =>
             const PantallaProtegidaAdmin(pantalla: PantallaRegistroEmpresa()),
-        '/pedidos': (context) => PantallaProtegidaAdmin(
-          pantalla: PantallaPedidosAdmin(
-            repositorio: SupabasePedidosRepository(),
-            cargarVendedores: cargarRepartidoresAsignables,
-            drawer: _buildMenuDrawer(context, currentRoute: '/pedidos'),
-            actions: _accionesAdmin(context),
-          ),
-        ),
+        '/pedidos': _pantallaPedidosAdmin,
+        // Pantallas antiguas que ahora son parte de Pedidos: los enlaces
+        // guardados siguen funcionando.
+        '/ubicaciones': _pantallaPedidosAdmin,
+        '/monitoreo-entregas': _pantallaPedidosAdmin,
+        '/asignacion-rutas': _pantallaPedidosAdmin,
         '/clientes': (context) => PantallaProtegidaAdmin(
           pantalla: PantallaClientes(
             repositorio: SupabasePedidosRepository(),
@@ -414,18 +405,9 @@ class _RuteandoAppState extends State<RuteandoApp> {
             actions: _accionesAdmin(context),
           ),
         ),
-        '/ubicaciones': (context) => PantallaProtegidaAdmin(
-          pantalla: PantallaUbicaciones(
-            repositorio: SupabasePedidosRepository(),
-            cargarVendedores: () =>
-                cargarRepartidoresAsignables(estricto: true),
-            drawer: _buildMenuDrawer(context, currentRoute: '/ubicaciones'),
-            actions: _accionesAdmin(context),
-          ),
-        ),
-        '/mis-pedidos': (context) => _pantallaVendedor(context),
-        '/mi-ruta': (context) => const PantallaRutaAsignada(),
-        '/estado-entregas': (context) => const PantallaEstadoEntregas(),
+        '/mis-pedidos': _pantallaVendedor,
+        '/mi-ruta': _pantallaVendedor,
+        '/estado-entregas': _pantallaVendedor,
       },
       home: const _AuthGate(),
       builder: (context, child) {
@@ -500,10 +482,7 @@ class _FondoGlobalApp extends StatelessWidget {
     '/repartidores': 'imagenes/repartidores.png',
     '/empresa': 'imagenes/empresas.png',
     '/inventario': 'imagenes/inventario.png',
-    '/asignacion-rutas': 'imagenes/asignacion-rutas.png',
-    '/monitoreo-entregas': 'imagenes/monitoreo-entregas.png',
     '/perfil': 'imagenes/perfil.png',
-    '/estado-entregas': 'imagenes/perfil.png',
   };
 
   @override
@@ -658,6 +637,16 @@ List<Widget> _accionesPerfil(BuildContext context) {
 List<Widget> _accionesAdmin(BuildContext context) {
   return [CampanaNotificacionesAdmin(), ..._accionesPerfil(context)];
 }
+
+/// Pedidos, repartidores en ruta y donde va cada uno.
+Widget _pantallaPedidosAdmin(BuildContext context) => PantallaProtegidaAdmin(
+  pantalla: PantallaPedidosAdmin(
+    repositorio: SupabasePedidosRepository(),
+    cargarVendedores: cargarRepartidoresAsignables,
+    drawer: _buildMenuDrawer(context, currentRoute: '/pedidos'),
+    actions: _accionesAdmin(context),
+  ),
+);
 
 Widget _pantallaVendedor(BuildContext context) {
   return PantallaVendedor(
@@ -824,45 +813,6 @@ class _PantallaPrincipalState extends State<PantallaPrincipal> {
                 onTap: () => _abrirRutas(context),
               ),
               ListTile(
-                leading: const Icon(Icons.location_searching),
-                title: const Text('¿Dónde está el repartidor?'),
-                onTap: () {
-                  liberarFocoPlataforma();
-                  Navigator.pop(context);
-                  Navigator.of(context).pushReplacementNamed('/ubicaciones');
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.assignment_outlined),
-                title: const Text('Asignación de pedidos'),
-                onTap: () {
-                  liberarFocoPlataforma();
-                  Navigator.pop(context);
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      settings: const RouteSettings(name: '/asignacion-rutas'),
-                      builder: (context) => const PantallaAsignacionRuta(),
-                    ),
-                  );
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.monitor_heart_outlined),
-                title: const Text('Monitoreo de Entregas'),
-                onTap: () {
-                  liberarFocoPlataforma();
-                  Navigator.pop(context);
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      settings: const RouteSettings(
-                        name: '/monitoreo-entregas',
-                      ),
-                      builder: (context) => const PantallaMonitoreoEntregas(),
-                    ),
-                  );
-                },
-              ),
-              ListTile(
                 leading: const Icon(Icons.people_alt_outlined),
                 title: const Text('Repartidores'),
                 onTap: () => _abrirConductores(context),
@@ -960,19 +910,16 @@ class _DashboardResumen {
     var empresasVinculadas = 0;
 
     try {
-      final asignaciones = await cargarAsignacionesGlobales();
-      rutasActivas = asignaciones.length;
-      entregasEnCurso = asignaciones.where((asignacion) {
-        final estado = asignacion['estadoRecorrido']
-            ?.toString()
-            .toLowerCase()
-            .trim();
-        return estado == null ||
-            estado.isEmpty ||
-            (!estado.contains('complet') && !estado.contains('entreg'));
-      }).length;
+      final pendientes = (await SupabasePedidosRepository().listar())
+          .where((pedido) => !pedido.completado)
+          .toList();
+      // Repartidores con algo por entregar y pedidos sin cerrar.
+      rutasActivas = {
+        for (final pedido in pendientes) pedido.vendedorEmail,
+      }.length;
+      entregasEnCurso = pendientes.length;
     } catch (error) {
-      debugPrint('No se pudo cargar resumen de rutas: $error');
+      debugPrint('No se pudo cargar resumen de pedidos: $error');
     }
 
     try {
@@ -1146,27 +1093,6 @@ class _InicioSidebar extends StatelessWidget {
                     height: itemHeight,
                     compacto: compacto,
                     onTap: () => onAbrirRuta('/rutas'),
-                  ),
-                  _InicioSidebarItem(
-                    icon: Icons.location_searching,
-                    title: 'Ubicar repartidor',
-                    height: itemHeight,
-                    compacto: compacto,
-                    onTap: () => onAbrirRuta('/ubicaciones'),
-                  ),
-                  _InicioSidebarItem(
-                    icon: Icons.assignment_outlined,
-                    title: 'Asignacion de Ruta',
-                    height: itemHeight,
-                    compacto: compacto,
-                    onTap: () => onAbrirRuta('/asignacion-rutas'),
-                  ),
-                  _InicioSidebarItem(
-                    icon: Icons.monitor_heart_outlined,
-                    title: 'Monitoreo de Entregas',
-                    height: itemHeight,
-                    compacto: compacto,
-                    onTap: () => onAbrirRuta('/monitoreo-entregas'),
                   ),
                   _InicioSidebarItem(
                     icon: Icons.people_alt_outlined,
@@ -1475,17 +1401,17 @@ class _InicioAccesosRapidos extends StatelessWidget {
           final tarjetas = [
             _ResumenDashboardCard(
               icon: Icons.route_outlined,
-              titulo: 'Rutas activas',
+              titulo: 'Repartidores en ruta',
               valor: resumen.rutasActivas,
-              accion: 'Ver rutas',
-              onTap: () => onAbrirRuta('/rutas'),
+              accion: 'Ver en el mapa',
+              onTap: () => onAbrirRuta('/pedidos'),
             ),
             _ResumenDashboardCard(
               icon: Icons.local_shipping,
-              titulo: 'Entregas en curso',
+              titulo: 'Pedidos pendientes',
               valor: resumen.entregasEnCurso,
-              accion: 'Ver monitoreo',
-              onTap: () => onAbrirRuta('/monitoreo-entregas'),
+              accion: 'Ver pedidos',
+              onTap: () => onAbrirRuta('/pedidos'),
             ),
             _ResumenDashboardCard(
               icon: Icons.person,
