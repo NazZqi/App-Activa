@@ -16,22 +16,6 @@ String empresaUsuarioKey() {
   return 'empresa_vinculada_usuario_local';
 }
 
-String rutaAsignadaKey(String email) {
-  return email.toLowerCase().trim();
-}
-
-String asignacionesGlobalesKey() {
-  return empresaUsuarioKey();
-}
-
-String historialRutasTerminadasKey() {
-  return 'historial_rutas_terminadas_${asignacionesGlobalesKey()}';
-}
-
-String notificacionRutaKey(String email) {
-  return email.toLowerCase().trim();
-}
-
 Future<String> empresaOperativaKey() async {
   final keys = await _empresaKeysCandidatas();
   return keys.isNotEmpty ? keys.first : empresaUsuarioKey();
@@ -86,77 +70,6 @@ Future<void> vincularUsuarioAEmpresaActual(String email) async {
   }, onConflict: 'id');
 }
 
-Future<Map<String, dynamic>?> cargarRutaAsignada(String email) async {
-  final rows = await supabaseRest.select(
-    'rutas_asignadas',
-    filters: {'id': SupabaseConfig.eq(rutaAsignadaKey(email))},
-    limit: 1,
-  );
-  if (rows.isEmpty) {
-    return null;
-  }
-
-  final ruta = rows.first['ruta'];
-  return ruta is Map ? Map<String, dynamic>.from(ruta) : rows.first;
-}
-
-Stream<Map<String, dynamic>?> escucharRutaAsignada(String email) {
-  return Stream.fromFuture(cargarRutaAsignada(email));
-}
-
-Future<void> guardarRutaAsignada(
-  String email,
-  Map<String, dynamic> ruta,
-) async {
-  await supabaseRest.upsert('rutas_asignadas', {
-    'id': rutaAsignadaKey(email),
-    'email': rutaAsignadaKey(email),
-    'ruta': ruta,
-    'actualizado': DateTime.now().toIso8601String(),
-  }, onConflict: 'id');
-}
-
-Future<Map<String, dynamic>?> cargarNotificacionRuta(String email) async {
-  final rows = await supabaseRest.select(
-    'notificaciones_rutas',
-    filters: {'id': SupabaseConfig.eq(notificacionRutaKey(email))},
-    limit: 1,
-  );
-  if (rows.isEmpty) {
-    return null;
-  }
-
-  final notificacion = rows.first['notificacion'];
-  return notificacion is Map
-      ? Map<String, dynamic>.from(notificacion)
-      : rows.first;
-}
-
-Future<void> guardarNotificacionRuta(
-  String email,
-  Map<String, dynamic> notificacion,
-) async {
-  await supabaseRest.upsert('notificaciones_rutas', {
-    'id': notificacionRutaKey(email),
-    'email': notificacionRutaKey(email),
-    'notificacion': notificacion,
-    'actualizado': DateTime.now().toIso8601String(),
-  }, onConflict: 'id');
-}
-
-Future<void> marcarNotificacionRutaLeida(String email) async {
-  final notificacion = await cargarNotificacionRuta(email);
-  if (notificacion == null) {
-    return;
-  }
-
-  await guardarNotificacionRuta(email, {
-    ...notificacion,
-    'leida': true,
-    'fechaLectura': DateTime.now().toIso8601String(),
-  });
-}
-
 Future<List<Map<String, dynamic>>> cargarNotificacionesInternas() async {
   final key = await empresaOperativaKey();
   final rows = await supabaseRest.select(
@@ -181,108 +94,6 @@ Future<void> guardarNotificacionesInternas(
     'lista': notificaciones,
     'actualizado': DateTime.now().toIso8601String(),
   }, onConflict: 'id');
-}
-
-Future<void> borrarRutaAsignada(String email) async {
-  await supabaseRest.delete(
-    'rutas_asignadas',
-    filters: {'id': SupabaseConfig.eq(rutaAsignadaKey(email))},
-  );
-  await supabaseRest.delete(
-    'notificaciones_rutas',
-    filters: {'id': SupabaseConfig.eq(notificacionRutaKey(email))},
-  );
-}
-
-Future<List<Map<String, dynamic>>> cargarAsignacionesGlobales() async {
-  final key = await empresaOperativaKey();
-  final rows = await supabaseRest.select(
-    'asignaciones_globales',
-    filters: {'id': SupabaseConfig.eq(key)},
-    limit: 1,
-  );
-
-  return _mapearListaDinamica(rows.isNotEmpty ? rows.first['lista'] : null);
-}
-
-Future<void> guardarAsignacionesGlobales(
-  List<Map<String, dynamic>> asignaciones,
-) async {
-  final rol = await cargarRolUsuario();
-  if (!puedeAdministrar(rol)) {
-    return;
-  }
-
-  final key = await empresaOperativaKey();
-  await supabaseRest.upsert('asignaciones_globales', {
-    'id': key,
-    'lista': asignaciones,
-    'actualizado': DateTime.now().toIso8601String(),
-  }, onConflict: 'id');
-}
-
-Future<List<Map<String, dynamic>>> cargarHistorialRutasTerminadas() async {
-  final key = await empresaOperativaKey();
-  final rows = await supabaseRest.select(
-    'historial_rutas_terminadas',
-    filters: {'id': SupabaseConfig.eq(key)},
-    limit: 1,
-  );
-
-  return _mapearListaDinamica(rows.isNotEmpty ? rows.first['lista'] : null);
-}
-
-Future<void> guardarHistorialRutasTerminadas(
-  List<Map<String, dynamic>> historial,
-) async {
-  final key = await empresaOperativaKey();
-  await supabaseRest.upsert('historial_rutas_terminadas', {
-    'id': key,
-    'lista': historial,
-    'actualizado': DateTime.now().toIso8601String(),
-  }, onConflict: 'id');
-}
-
-Future<void> registrarRutaTerminada(Map<String, dynamic> ruta) async {
-  final historial = await cargarHistorialRutasTerminadas();
-  final fechaTermino =
-      ruta['fechaCompletado']?.toString() ?? DateTime.now().toIso8601String();
-  final email = ruta['repartidorEmail']?.toString().toLowerCase().trim() ?? '';
-  final id =
-      ruta['historialId']?.toString() ??
-      ruta['rutaId']?.toString() ??
-      ruta['id']?.toString() ??
-      'terminada_${email}_$fechaTermino';
-
-  final rutaTerminada = {
-    ...ruta,
-    'historialId': id,
-    'estadoRecorrido': ruta['estadoRecorrido'] ?? 'Completado',
-    'estadoFinal':
-        ruta['estadoFinal'] ?? ruta['estadoRecorrido'] ?? 'Completado',
-    'fechaCompletado': fechaTermino,
-  };
-
-  historial.removeWhere((item) => item['historialId']?.toString() == id);
-  historial.insert(0, rutaTerminada);
-  await guardarHistorialRutasTerminadas(historial);
-}
-
-Future<void> liberarRepartidorDeRutaActiva(String email) async {
-  final emailNormalizado = email.toLowerCase().trim();
-  if (emailNormalizado.isEmpty) {
-    return;
-  }
-
-  final asignaciones = await cargarAsignacionesGlobales();
-  asignaciones.removeWhere((asignacion) {
-    final asignado = asignacion['repartidorEmail']
-        ?.toString()
-        .toLowerCase()
-        .trim();
-    return asignado == emailNormalizado;
-  });
-  await guardarAsignacionesGlobales(asignaciones);
 }
 
 String conductoresUsuarioKey() {
@@ -411,24 +222,12 @@ Future<void> eliminarRepartidorDeSistema(String email) async {
     return;
   }
 
-  await borrarRutaAsignada(emailNormalizado);
-
   final conductores = await cargarConductoresVinculados();
   conductores.removeWhere((conductor) {
     final correo = conductor['correo']?.toLowerCase().trim();
     return correo == emailNormalizado;
   });
   await guardarConductoresVinculados(conductores);
-
-  final asignaciones = await cargarAsignacionesGlobales();
-  asignaciones.removeWhere((asignacion) {
-    final correo = asignacion['repartidorEmail']
-        ?.toString()
-        .toLowerCase()
-        .trim();
-    return correo == emailNormalizado;
-  });
-  await guardarAsignacionesGlobales(asignaciones);
 
   await supabaseRest.delete(
     'perfiles_usuarios',
@@ -490,27 +289,4 @@ Future<void> actualizarDatosRepartidorEnSistema({
     'telefono': telefono.trim(),
     'actualizado': DateTime.now().toIso8601String(),
   }, onConflict: 'id');
-
-  final ruta = await cargarRutaAsignada(emailNormalizado);
-  if (ruta != null) {
-    await guardarRutaAsignada(emailNormalizado, {
-      ...ruta,
-      'repartidorNombre': nombre,
-    });
-  }
-
-  final asignaciones = await cargarAsignacionesGlobales();
-  var asignacionesActualizadas = false;
-  final nuevasAsignaciones = asignaciones.map((asignacion) {
-    final mutable = Map<String, dynamic>.from(asignacion);
-    final correo = mutable['repartidorEmail']?.toString().toLowerCase().trim();
-    if (correo == emailNormalizado) {
-      mutable['repartidorNombre'] = nombre;
-      asignacionesActualizadas = true;
-    }
-    return mutable;
-  }).toList();
-  if (asignacionesActualizadas) {
-    await guardarAsignacionesGlobales(nuevasAsignaciones);
-  }
 }

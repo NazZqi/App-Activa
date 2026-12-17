@@ -69,40 +69,6 @@ class NotificacionesService {
     }
   }
 
-  Future<void> crearNotificacionEntrega({
-    required String nombreRepartidor,
-    required String emailRepartidor,
-    required String direccion,
-    String? rutaId,
-    DateTime? fecha,
-  }) async {
-    final fechaNotificacion = fecha ?? DateTime.now();
-    final nombre = nombreRepartidor.trim().isEmpty
-        ? 'Repartidor'
-        : nombreRepartidor.trim();
-    final direccionEntrega = direccion.trim().isEmpty
-        ? 'parada sin direccion registrada'
-        : direccion.trim();
-    final notificacion = NotificacionInterna(
-      id: 'entrega_${emailRepartidor.toLowerCase().trim()}_${fechaNotificacion.microsecondsSinceEpoch}',
-      titulo: 'Entrega realizada',
-      mensaje: '$nombre entrego en $direccionEntrega.',
-      nombreRepartidor: nombre,
-      emailRepartidor: emailRepartidor.trim(),
-      direccion: direccionEntrega,
-      rutaId: rutaId?.trim().isEmpty == true ? null : rutaId?.trim(),
-      fecha: fechaNotificacion,
-      leida: false,
-      tipo: 'entrega',
-    );
-
-    final actuales = await cargarNotificacionesAdmin();
-    await guardarNotificacionesInternas([
-      notificacion.toMap(),
-      ...actuales.map((n) => n.toMap()),
-    ]);
-  }
-
   Future<void> marcarComoLeida(String id) async {
     final persistidas = await cargarNotificacionesInternas();
     final actuales = await cargarNotificacionesAdmin();
